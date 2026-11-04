@@ -4,54 +4,241 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material3.Divider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import vasuki.nammabmtc.ui.theme.ComposeEmptyActivityTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import vasuki.nammabmtc.ui.components.ShadcnBadge
+import vasuki.nammabmtc.ui.planner.JourneyPlannerScreen
+import vasuki.nammabmtc.ui.planner.JourneyPlannerViewModel
+import vasuki.nammabmtc.ui.route.RouteTrackingScreen
+import vasuki.nammabmtc.ui.route.RouteTrackingViewModel
+import vasuki.nammabmtc.ui.theme.NammaBmtcTheme
+import vasuki.nammabmtc.ui.tracking.VehicleTrackingScreen
+import vasuki.nammabmtc.ui.tracking.VehicleTrackingViewModel
 
 class MainActivity : ComponentActivity() {
+
+    private val vehicleViewModel: VehicleTrackingViewModel by viewModels()
+    private val routeViewModel: RouteTrackingViewModel by viewModels()
+    private val plannerViewModel: JourneyPlannerViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            ComposeEmptyActivityTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
+            NammaBmtcTheme {
+                BmtcAppContent(
+                    vehicleViewModel = vehicleViewModel,
+                    routeViewModel = routeViewModel,
+                    plannerViewModel = plannerViewModel
+                )
+            }
+        }
+    }
+}
+
+private enum class BmtcTab(val title: String, val icon: ImageVector) {
+    TRACK_BUS("Track Bus", Icons.Default.DirectionsBus),
+    ROUTES("Routes", Icons.Default.AltRoute),
+    PLANNER("Planner", Icons.Default.Route)
+}
+
+@Composable
+private fun BmtcAppContent(
+    vehicleViewModel: VehicleTrackingViewModel,
+    routeViewModel: RouteTrackingViewModel,
+    plannerViewModel: JourneyPlannerViewModel
+) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val vehicleState by vehicleViewModel.uiState.collectAsState()
+    val routeState by routeViewModel.uiState.collectAsState()
+
+    val isFullscreen = (selectedTab == 0 && vehicleState.liveLocation != null) ||
+            (selectedTab == 1 && routeState.routeDetails != null)
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            if (!isFullscreen) {
+                BmtcTopBar()
+            }
+        },
+        bottomBar = {
+            if (!isFullscreen) {
+                BmtcBottomNavigation(
+                    selectedTab = selectedTab,
+                    onTabSelected = { selectedTab = it }
+                )
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when (selectedTab) {
+                0 -> VehicleTrackingScreen(
+                    viewModel = vehicleViewModel
+                )
+                1 -> RouteTrackingScreen(
+                    viewModel = routeViewModel,
+                    onTrackVehicle = { vehicleNo ->
+                        selectedTab = 0
+                        vehicleViewModel.updateSearchQuery(vehicleNo)
+                        vehicleViewModel.searchVehicle(vehicleNo)
+                    }
+                )
+                2 -> JourneyPlannerScreen(
+                    viewModel = plannerViewModel,
+                    onTrackBus = { busNo ->
+                        selectedTab = 0
+                        vehicleViewModel.updateSearchQuery(busNo)
+                        vehicleViewModel.searchVehicle(busNo)
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+private fun BmtcTopBar() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface
     ) {
-        Text(
-            text = "Hello $name!"
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DirectionsBus,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.size(10.dp))
+                Column {
+                    Text(
+                        text = "Namma BMTC",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Real-time Transit Tracker",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            ShadcnBadge(
+                text = "BENGALURU",
+                backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                borderColor = MaterialTheme.colorScheme.outline
+            )
+        }
     }
 }
 
-@Preview(showBackground = true)
 @Composable
-fun GreetingPreview() {
-    ComposeEmptyActivityTheme {
-        Greeting("Android")
+private fun BmtcBottomNavigation(
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Column {
+            Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BmtcTab.values().forEachIndexed { index, tab ->
+                    val isSelected = selectedTab == index
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.surfaceVariant else androidx.compose.ui.graphics.Color.Transparent
+                            )
+                            .clickable { onTabSelected(index) }
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.title,
+                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.size(3.dp))
+                        Text(
+                            text = tab.title,
+                            fontSize = 11.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
     }
 }
