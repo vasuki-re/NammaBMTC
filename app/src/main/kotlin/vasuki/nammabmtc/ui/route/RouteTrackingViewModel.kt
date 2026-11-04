@@ -116,11 +116,6 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 .onSuccess { response ->
                     val upBuses = response.up?.activeBuses.orEmpty()
                     val upStops = response.up?.stops.orEmpty()
-                    val firstBus = upBuses.firstOrNull()
-                    val focus = if (firstBus?.centerLat != null && firstBus.centerLong != null) {
-                        LatLng(firstBus.centerLat, firstBus.centerLong)
-                    } else null
-
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -128,7 +123,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                             selectedDirection = 0,
                             activeBuses = upBuses,
                             stops = upStops,
-                            focusPosition = focus,
+                            focusPosition = null,
                             selectedBus = null,
                             errorMessage = if (upBuses.isEmpty() && response.down?.activeBuses.isNullOrEmpty()) {
                                 "No active buses are currently reporting live on route ${route.routeNo.orEmpty()}."
@@ -152,17 +147,12 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         val dirData = if (direction == 0) details.up else details.down
         val buses = dirData?.activeBuses.orEmpty()
         val stops = dirData?.stops.orEmpty()
-        val firstBus = buses.firstOrNull()
-        val focus = if (firstBus?.centerLat != null && firstBus.centerLong != null) {
-            LatLng(firstBus.centerLat, firstBus.centerLong)
-        } else null
-
         _uiState.update {
             it.copy(
                 selectedDirection = direction,
                 activeBuses = buses,
                 stops = stops,
-                focusPosition = focus,
+                focusPosition = null,
                 selectedBus = null
             )
         }

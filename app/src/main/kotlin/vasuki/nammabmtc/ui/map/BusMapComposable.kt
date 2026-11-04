@@ -19,7 +19,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.gms.maps.model.LatLng
 import java.io.File
 import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.tileprovider.tilesource.XYTileSource
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
@@ -69,16 +68,17 @@ fun BusMapView(
             setTileSource(openStreetMapHttps)
             setMultiTouchControls(true)
             setUseDataConnection(true)
-            isTilesScaledToDpi = true
+            isTilesScaledToDpi = false
             clipToPadding = true
             clipToOutline = true
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            minZoomLevel = 9.0
-            maxZoomLevel = 20.0
-            controller.setZoom(16.0)
+            minZoomLevel = 8.0
+            maxZoomLevel = 19.0
+            controller.setZoom(13.8)
             controller.setCenter(GeoPoint(12.9716, 77.5946))
         }
     }
+
     DisposableEffect(mapView) {
         mapView.onResume()
         onDispose {
@@ -94,8 +94,8 @@ fun BusMapView(
         ) {
             mapView.controller.animateTo(
                 GeoPoint(focusPosition.latitude, focusPosition.longitude),
-                16.0,
-                800L
+                14.5,
+                700L
             )
         }
     }
@@ -117,7 +117,7 @@ fun BusMapView(
                 val polyline = Polyline(map).apply {
                     setPoints(geoPoints)
                     outlinePaint.color = android.graphics.Color.rgb(37, 99, 235)
-                    outlinePaint.strokeWidth = 9f
+                    outlinePaint.strokeWidth = 8f
                     outlinePaint.isAntiAlias = true
                 }
                 map.overlays.add(polyline)
@@ -134,7 +134,7 @@ fun BusMapView(
                     map.overlays.add(stopMarker)
                 }
 
-                if (focusPosition == null && busMarkers.isEmpty() && geoPoints.isNotEmpty()) {
+                if (focusPosition == null && geoPoints.isNotEmpty()) {
                     var minLat = Double.MAX_VALUE
                     var maxLat = -Double.MAX_VALUE
                     var minLon = Double.MAX_VALUE
@@ -146,8 +146,8 @@ fun BusMapView(
                         if (p.longitude > maxLon) maxLon = p.longitude
                     }
                     if (minLat < maxLat && minLon < maxLon) {
-                        val bbox = BoundingBox(maxLat + 0.01, maxLon + 0.01, minLat - 0.01, minLon - 0.01)
-                        map.zoomToBoundingBox(bbox, true, 80)
+                        val bbox = BoundingBox(maxLat + 0.015, maxLon + 0.015, minLat - 0.015, minLon - 0.015)
+                        map.zoomToBoundingBox(bbox, true, 70)
                     }
                 }
             }
@@ -159,7 +159,7 @@ fun BusMapView(
             validBuses.forEach { data ->
                 val busMarker = Marker(map).apply {
                     position = GeoPoint(data.position.latitude, data.position.longitude)
-                    icon = createBusMarkerDrawable(context, data.heading)
+                    icon = createMinimalBusMarkerDrawable(context, data.heading)
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                     title = data.title
                     snippet = data.snippet
@@ -178,7 +178,7 @@ fun BusMapView(
 
 private fun rememberStopMarkerDrawable(context: Context): Drawable {
     val density = context.resources.displayMetrics.density
-    val size = (14 * density).toInt()
+    val size = (12 * density).toInt()
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
 
@@ -188,44 +188,52 @@ private fun rememberStopMarkerDrawable(context: Context): Drawable {
     }
     val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3f * density
-        color = android.graphics.Color.rgb(15, 23, 42)
+        strokeWidth = 2.5f * density
+        color = android.graphics.Color.rgb(37, 99, 235)
     }
 
-    val radius = (size / 2f) - (2f * density)
-    val center = size / 2f
-    canvas.drawCircle(center, center, radius, fillPaint)
-    canvas.drawCircle(center, center, radius, strokePaint)
+    val radius = (size / 2f) - (1.5f * density)
+    canvas.drawCircle(size / 2f, size / 2f, radius, fillPaint)
+    canvas.drawCircle(size / 2f, size / 2f, radius, strokePaint)
 
     return BitmapDrawable(context.resources, bitmap)
 }
 
-private fun createBusMarkerDrawable(context: Context, heading: Float): Drawable {
+private fun createMinimalBusMarkerDrawable(context: Context, heading: Float): Drawable {
     val density = context.resources.displayMetrics.density
-    val size = (60 * density).toInt()
+    val size = (44 * density).toInt()
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val center = size / 2f
 
-    val crimsonColor = android.graphics.Color.rgb(190, 24, 93)
-    val darkSlate = android.graphics.Color.rgb(15, 23, 42)
-    val outerCircleRadius = 18f * density
+    val brandColor = android.graphics.Color.rgb(190, 24, 93)
+    val iconColor = android.graphics.Color.rgb(15, 23, 42)
+
+    val circleRadius = 14f * density
 
     canvas.save()
     canvas.rotate(heading, center, center)
 
-    val pointerPath = Path().apply {
-        moveTo(center, 2f * density)
-        lineTo(center - (6f * density), 13f * density)
-        lineTo(center + (6f * density), 13f * density)
-        close()
+    val hasHeading = heading > 1f && heading < 359f
+    if (hasHeading) {
+        val arrowPath = Path().apply {
+            moveTo(center, center - circleRadius - (6f * density))
+            lineTo(center - (5f * density), center - circleRadius + (2f * density))
+            lineTo(center + (5f * density), center - circleRadius + (2f * density))
+            close()
+        }
+        val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = brandColor
+        }
+        canvas.drawPath(arrowPath, arrowPaint)
     }
-    val pointerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+
+    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = crimsonColor
+        color = android.graphics.Color.argb(35, 0, 0, 0)
     }
-    canvas.drawPath(pointerPath, pointerPaint)
-    canvas.restore()
+    canvas.drawCircle(center, center + (1f * density), circleRadius + (1f * density), shadowPaint)
 
     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -233,101 +241,47 @@ private fun createBusMarkerDrawable(context: Context, heading: Float): Drawable 
     }
     val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3.5f * density
-        color = crimsonColor
+        strokeWidth = 2.8f * density
+        color = brandColor
     }
-    canvas.drawCircle(center, center, outerCircleRadius, bgPaint)
-    canvas.drawCircle(center, center, outerCircleRadius, ringPaint)
+    canvas.drawCircle(center, center, circleRadius, bgPaint)
+    canvas.drawCircle(center, center, circleRadius, ringPaint)
 
     val busPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = darkSlate
+        color = iconColor
     }
 
-    val busWidth = 15f * density
-    val busHeight = 17f * density
-    val busLeft = center - (busWidth / 2f)
-    val busTop = center - (busHeight / 2f) + (0.5f * density)
-
-    val wheelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = darkSlate
-    }
-    canvas.drawRoundRect(
-        busLeft - (0.5f * density),
-        busTop + busHeight - (4f * density),
-        busLeft + (3f * density),
-        busTop + busHeight + (1.5f * density),
-        1.5f * density,
-        1.5f * density,
-        wheelPaint
-    )
-    canvas.drawRoundRect(
-        busLeft + busWidth - (3f * density),
-        busTop + busHeight - (4f * density),
-        busLeft + busWidth + (0.5f * density),
-        busTop + busHeight + (1.5f * density),
-        1.5f * density,
-        1.5f * density,
-        wheelPaint
-    )
+    val bWidth = 11f * density
+    val bHeight = 13f * density
+    val bLeft = center - (bWidth / 2f)
+    val bTop = center - (bHeight / 2f)
 
     canvas.drawRoundRect(
-        busLeft,
-        busTop,
-        busLeft + busWidth,
-        busTop + busHeight,
-        3.5f * density,
-        3.5f * density,
+        bLeft,
+        bTop,
+        bLeft + bWidth,
+        bTop + bHeight,
+        2.5f * density,
+        2.5f * density,
         busPaint
     )
 
-    val windshieldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = android.graphics.Color.WHITE
     }
-    val winWidth = (busWidth - (4f * density)) / 2f
-    val winHeight = 5f * density
-    val winTop = busTop + (2.5f * density)
     canvas.drawRoundRect(
-        busLeft + (1.5f * density),
-        winTop,
-        busLeft + (1.5f * density) + winWidth,
-        winTop + winHeight,
-        1.5f * density,
-        1.5f * density,
-        windshieldPaint
-    )
-    canvas.drawRoundRect(
-        busLeft + (2.5f * density) + winWidth,
-        winTop,
-        busLeft + busWidth - (1.5f * density),
-        winTop + winHeight,
-        1.5f * density,
-        1.5f * density,
-        windshieldPaint
+        bLeft + (1.5f * density),
+        bTop + (1.8f * density),
+        bLeft + bWidth - (1.5f * density),
+        bTop + (5.5f * density),
+        1.2f * density,
+        1.2f * density,
+        glassPaint
     )
 
-    val headlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = android.graphics.Color.rgb(245, 158, 11)
-    }
-    val lightY = busTop + busHeight - (3f * density)
-    canvas.drawCircle(busLeft + (3f * density), lightY, 1.3f * density, headlightPaint)
-    canvas.drawCircle(busLeft + busWidth - (3f * density), lightY, 1.3f * density, headlightPaint)
-
-    val bumperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1f * density
-        color = android.graphics.Color.WHITE
-    }
-    canvas.drawLine(
-        busLeft + (5.5f * density),
-        lightY,
-        busLeft + busWidth - (5.5f * density),
-        lightY,
-        bumperPaint
-    )
+    canvas.restore()
 
     return BitmapDrawable(context.resources, bitmap)
 }
