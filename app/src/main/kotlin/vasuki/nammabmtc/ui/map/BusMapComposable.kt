@@ -129,6 +129,7 @@ fun BusMapView(
                         icon = stopDrawable
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                         title = "Stop ${index + 1}"
+                        setOnMarkerClickListener { _, _ -> false }
                     }
                     map.overlays.add(stopMarker)
                 }

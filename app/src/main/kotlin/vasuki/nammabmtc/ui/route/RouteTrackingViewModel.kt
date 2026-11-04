@@ -1,6 +1,7 @@
 package vasuki.nammabmtc.ui.route
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,6 +14,7 @@ import vasuki.nammabmtc.data.model.RouteDetailsResponse
 import vasuki.nammabmtc.data.model.RouteSearchItem
 import vasuki.nammabmtc.data.model.RouteStopDetail
 import vasuki.nammabmtc.data.repository.BmtcRepository
+import vasuki.nammabmtc.data.repository.RecentSearchesRepository
 
 data class RouteTrackingUiState(
     val searchQuery: String = "",
@@ -25,15 +27,26 @@ data class RouteTrackingUiState(
     val activeBuses: List<ActiveBusItem> = emptyList(),
     val stops: List<RouteStopDetail> = emptyList(),
     val selectedBus: ActiveBusItem? = null,
-    val focusPosition: LatLng? = null
+    val focusPosition: LatLng? = null,
+    val recentSearches: List<String> = emptyList()
 )
 
-class RouteTrackingViewModel(
+class RouteTrackingViewModel @JvmOverloads constructor(
+    application: Application,
     private val repository: BmtcRepository = BmtcRepository()
-) : ViewModel() {
+) : AndroidViewModel(application) {
 
+    private val recentRepo = RecentSearchesRepository(application)
     private val _uiState = MutableStateFlow(RouteTrackingUiState())
     val uiState: StateFlow<RouteTrackingUiState> = _uiState.asStateFlow()
+
+    init {
+        loadRecents()
+    }
+
+    fun loadRecents() {
+        _uiState.update { it.copy(recentSearches = recentRepo.getRecentRoutes()) }
+    }
 
     fun updateSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query, errorMessage = null) }
@@ -47,24 +60,24 @@ class RouteTrackingViewModel(
 
         viewModelScope.launch {
             repository.searchRoute(query)
-                .onSuccess { list ->
-                    if (list.isEmpty()) {
+                .onSuccess { routes ->
+                    if (routes.isEmpty()) {
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
-                                errorMessage = "Route \"$query\" was not found. Please check route number.",
+                                errorMessage = "Route \"$query\" not found. Check route number.",
                                 matchedRoutes = emptyList()
                             )
                         }
-                    } else if (list.size == 1) {
-                        val route = list.first()
-                        _uiState.update { it.copy(matchedRoutes = list) }
+                    } else if (routes.size == 1) {
+                        val route = routes.first()
+                        _uiState.update { it.copy(matchedRoutes = routes) }
                         selectRoute(route)
                     } else {
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
-                                matchedRoutes = list,
+                                matchedRoutes = routes,
                                 selectedRoute = null
                             )
                         }
@@ -74,7 +87,8 @@ class RouteTrackingViewModel(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = "Unable to connect to BMTC route database. Please check your network and retry."
+                            errorMessage = "Unable to connect to BMTC route servers. Please retry.",
+                            matchedRoutes = emptyList()
                         )
                     }
                 }
@@ -84,6 +98,11 @@ class RouteTrackingViewModel(
     fun selectRoute(route: RouteSearchItem) {
         val parentId = route.routeParentId ?: return
         val routeNo = route.routeNo.orEmpty()
+        if (routeNo.isNotBlank()) {
+            recentRepo.addRecentRoute(routeNo)
+            loadRecents()
+        }
+
         _uiState.update {
             it.copy(
                 selectedRoute = route,
@@ -96,27 +115,24 @@ class RouteTrackingViewModel(
             repository.getRouteDetails(parentId)
                 .onSuccess { response ->
                     val upBuses = response.up?.activeBuses.orEmpty()
-                    val downBuses = response.down?.activeBuses.orEmpty()
-                    val defaultDir = if (upBuses.isEmpty() && downBuses.isNotEmpty()) 1 else 0
-                    val dirData = if (defaultDir == 0) response.up else response.down
-
-                    val buses = dirData?.activeBuses.orEmpty()
-                    val stops = dirData?.stops.orEmpty()
-                    val focus = buses.firstOrNull()?.let {
-                        if (it.centerLat != null && it.centerLong != null) LatLng(it.centerLat, it.centerLong) else null
-                    } ?: stops.firstOrNull()?.let {
-                        if (it.centerLat != null && it.centerLong != null) LatLng(it.centerLat, it.centerLong) else null
-                    }
+                    val upStops = response.up?.stops.orEmpty()
+                    val firstBus = upBuses.firstOrNull()
+                    val focus = if (firstBus?.centerLat != null && firstBus.centerLong != null) {
+                        LatLng(firstBus.centerLat, firstBus.centerLong)
+                    } else null
 
                     _uiState.update {
                         it.copy(
                             isLoading = false,
                             routeDetails = response,
-                            selectedDirection = defaultDir,
-                            activeBuses = buses,
-                            stops = stops,
+                            selectedDirection = 0,
+                            activeBuses = upBuses,
+                            stops = upStops,
                             focusPosition = focus,
-                            selectedBus = buses.firstOrNull()
+                            selectedBus = null,
+                            errorMessage = if (upBuses.isEmpty() && response.down?.activeBuses.isNullOrEmpty()) {
+                                "No active buses are currently reporting live on route ${route.routeNo.orEmpty()}."
+                            } else null
                         )
                     }
                 }
@@ -124,7 +140,7 @@ class RouteTrackingViewModel(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = "Unable to load stops and live buses for route $routeNo. Please retry."
+                            errorMessage = "Failed to load route details. Please retry."
                         )
                     }
                 }
@@ -136,11 +152,10 @@ class RouteTrackingViewModel(
         val dirData = if (direction == 0) details.up else details.down
         val buses = dirData?.activeBuses.orEmpty()
         val stops = dirData?.stops.orEmpty()
-        val focus = buses.firstOrNull()?.let {
-            if (it.centerLat != null && it.centerLong != null) LatLng(it.centerLat, it.centerLong) else null
-        } ?: stops.firstOrNull()?.let {
-            if (it.centerLat != null && it.centerLong != null) LatLng(it.centerLat, it.centerLong) else null
-        }
+        val firstBus = buses.firstOrNull()
+        val focus = if (firstBus?.centerLat != null && firstBus.centerLong != null) {
+            LatLng(firstBus.centerLat, firstBus.centerLong)
+        } else null
 
         _uiState.update {
             it.copy(
@@ -148,7 +163,7 @@ class RouteTrackingViewModel(
                 activeBuses = buses,
                 stops = stops,
                 focusPosition = focus,
-                selectedBus = buses.firstOrNull()
+                selectedBus = null
             )
         }
     }
@@ -157,13 +172,16 @@ class RouteTrackingViewModel(
         val pos = if (bus.centerLat != null && bus.centerLong != null) {
             LatLng(bus.centerLat, bus.centerLong)
         } else null
-
         _uiState.update {
             it.copy(
                 selectedBus = bus,
                 focusPosition = pos
             )
         }
+    }
+
+    fun clearSelectedBus() {
+        _uiState.update { it.copy(selectedBus = null) }
     }
 
     fun resetSearch() {
@@ -173,9 +191,10 @@ class RouteTrackingViewModel(
                 routeDetails = null,
                 activeBuses = emptyList(),
                 stops = emptyList(),
-                matchedRoutes = emptyList(),
+                selectedBus = null,
                 focusPosition = null,
-                errorMessage = null
+                errorMessage = null,
+                isLoading = false
             )
         }
     }

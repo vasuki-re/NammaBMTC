@@ -1,6 +1,7 @@
 package vasuki.nammabmtc.ui.planner
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -12,30 +13,42 @@ import kotlinx.coroutines.launch
 import vasuki.nammabmtc.data.model.RouteLegItem
 import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.data.repository.BmtcRepository
+import vasuki.nammabmtc.data.repository.RecentSearchesRepository
 
 data class JourneyPlannerUiState(
     val originQuery: String = "",
     val destinationQuery: String = "",
-    val selectedOrigin: StopSearchItem? = null,
-    val selectedDestination: StopSearchItem? = null,
-    val originSuggestions: List<StopSearchItem> = emptyList(),
-    val destinationSuggestions: List<StopSearchItem> = emptyList(),
     val isSearchingOrigin: Boolean = false,
     val isSearchingDestination: Boolean = false,
+    val originSuggestions: List<StopSearchItem> = emptyList(),
+    val destinationSuggestions: List<StopSearchItem> = emptyList(),
+    val selectedOrigin: StopSearchItem? = null,
+    val selectedDestination: StopSearchItem? = null,
     val isPlanning: Boolean = false,
+    val errorMessage: String? = null,
     val routes: List<List<RouteLegItem>> = emptyList(),
-    val errorMessage: String? = null
+    val recentSearches: List<Pair<String, String>> = emptyList()
 )
 
-class JourneyPlannerViewModel(
+class JourneyPlannerViewModel @JvmOverloads constructor(
+    application: Application,
     private val repository: BmtcRepository = BmtcRepository()
-) : ViewModel() {
+) : AndroidViewModel(application) {
 
+    private val recentRepo = RecentSearchesRepository(application)
     private val _uiState = MutableStateFlow(JourneyPlannerUiState())
     val uiState: StateFlow<JourneyPlannerUiState> = _uiState.asStateFlow()
 
     private var originSearchJob: Job? = null
     private var destinationSearchJob: Job? = null
+
+    init {
+        loadRecents()
+    }
+
+    fun loadRecents() {
+        _uiState.update { it.copy(recentSearches = recentRepo.getRecentJourneys()) }
+    }
 
     fun updateOriginQuery(query: String) {
         _uiState.update {
@@ -47,11 +60,12 @@ class JourneyPlannerViewModel(
             )
         }
         originSearchJob?.cancel()
-        if (query.trim().length >= 2) {
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) {
             originSearchJob = viewModelScope.launch {
-                delay(200)
+                delay(80)
                 _uiState.update { it.copy(isSearchingOrigin = true) }
-                repository.searchStops(query)
+                repository.searchStops(trimmed)
                     .onSuccess { stops ->
                         _uiState.update { it.copy(originSuggestions = stops, isSearchingOrigin = false) }
                     }
@@ -74,11 +88,12 @@ class JourneyPlannerViewModel(
             )
         }
         destinationSearchJob?.cancel()
-        if (query.trim().length >= 2) {
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) {
             destinationSearchJob = viewModelScope.launch {
-                delay(200)
+                delay(80)
                 _uiState.update { it.copy(isSearchingDestination = true) }
-                repository.searchStops(query)
+                repository.searchStops(trimmed)
                     .onSuccess { stops ->
                         _uiState.update { it.copy(destinationSuggestions = stops, isSearchingDestination = false) }
                     }
@@ -92,45 +107,35 @@ class JourneyPlannerViewModel(
     }
 
     fun selectOrigin(stop: StopSearchItem) {
+        originSearchJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedOrigin = stop,
                 originQuery = stop.routeName.orEmpty(),
                 originSuggestions = emptyList(),
-                routes = emptyList(),
+                isSearchingOrigin = false,
                 errorMessage = null
             )
         }
     }
 
     fun selectDestination(stop: StopSearchItem) {
+        destinationSearchJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedDestination = stop,
                 destinationQuery = stop.routeName.orEmpty(),
                 destinationSuggestions = emptyList(),
-                routes = emptyList(),
+                isSearchingDestination = false,
                 errorMessage = null
             )
         }
     }
 
-    fun applyQuickChip(stopName: String) {
-        val currentOrigin = _uiState.value.originQuery
-        val currentDest = _uiState.value.destinationQuery
-
-        viewModelScope.launch {
-            val results = repository.searchStops(stopName).getOrNull()
-            val match = results?.firstOrNull() ?: return@launch
-
-            if (currentOrigin.isBlank()) {
-                selectOrigin(match)
-            } else if (currentDest.isBlank()) {
-                selectDestination(match)
-            } else {
-                selectDestination(match)
-            }
-        }
+    fun selectRecentJourney(pair: Pair<String, String>) {
+        updateOriginQuery(pair.first)
+        updateDestinationQuery(pair.second)
+        planTrip()
     }
 
     fun swapStops() {
@@ -147,83 +152,92 @@ class JourneyPlannerViewModel(
                 destinationQuery = currentOriginQ,
                 originSuggestions = emptyList(),
                 destinationSuggestions = emptyList(),
-                routes = emptyList()
+                routes = emptyList(),
+                errorMessage = null
             )
         }
     }
 
     fun planTrip() {
-        val originText = _uiState.value.originQuery.trim()
-        val destText = _uiState.value.destinationQuery.trim()
+        val state = _uiState.value
+        val originQ = state.originQuery.trim()
+        val destQ = state.destinationQuery.trim()
 
-        if (originText.isEmpty() || destText.isEmpty()) {
-            _uiState.update { it.copy(errorMessage = "Please enter both origin and destination stops") }
+        if (originQ.isEmpty() || destQ.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Please enter both Origin and Destination stops.") }
             return
         }
+
+        originSearchJob?.cancel()
+        destinationSearchJob?.cancel()
 
         _uiState.update {
             it.copy(
                 isPlanning = true,
                 errorMessage = null,
-                routes = emptyList(),
                 originSuggestions = emptyList(),
                 destinationSuggestions = emptyList()
             )
         }
 
         viewModelScope.launch {
-            var origin = _uiState.value.selectedOrigin
-            if (origin == null || !origin.routeName.equals(originText, ignoreCase = true)) {
-                val originResults = repository.searchStops(originText).getOrNull()
-                origin = originResults?.firstOrNull()
-                if (origin != null) {
-                    _uiState.update { it.copy(selectedOrigin = origin, originQuery = origin.routeName.orEmpty()) }
-                }
+            val origin = if (state.selectedOrigin != null && state.selectedOrigin.routeName.equals(originQ, ignoreCase = true)) {
+                state.selectedOrigin
+            } else {
+                repository.searchStops(originQ).getOrNull()?.firstOrNull()
             }
 
-            var dest = _uiState.value.selectedDestination
-            if (dest == null || !dest.routeName.equals(destText, ignoreCase = true)) {
-                val destResults = repository.searchStops(destText).getOrNull()
-                dest = destResults?.firstOrNull()
-                if (dest != null) {
-                    _uiState.update { it.copy(selectedDestination = dest, destinationQuery = dest.routeName.orEmpty()) }
-                }
+            val destination = if (state.selectedDestination != null && state.selectedDestination.routeName.equals(destQ, ignoreCase = true)) {
+                state.selectedDestination
+            } else {
+                repository.searchStops(destQ).getOrNull()?.firstOrNull()
             }
 
             if (origin == null) {
                 _uiState.update {
                     it.copy(
                         isPlanning = false,
-                        errorMessage = "Could not find origin stop \"$originText\". Please check spelling."
+                        errorMessage = "Could not locate origin stop \"$originQ\". Please pick from suggestions."
                     )
                 }
                 return@launch
             }
 
-            if (dest == null) {
+            if (destination == null) {
                 _uiState.update {
                     it.copy(
                         isPlanning = false,
-                        errorMessage = "Could not find destination stop \"$destText\". Please check spelling."
+                        errorMessage = "Could not locate destination stop \"$destQ\". Please pick from suggestions."
                     )
                 }
                 return@launch
             }
 
-            repository.planTrip(origin, dest)
-                .onSuccess { transferRoutes ->
-                    if (transferRoutes.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    selectedOrigin = origin,
+                    selectedDestination = destination
+                )
+            }
+
+            recentRepo.addRecentJourney(origin.routeName.orEmpty(), destination.routeName.orEmpty())
+            loadRecents()
+
+            repository.planTrip(origin, destination)
+                .onSuccess { groupedRoutes ->
+                    if (groupedRoutes.isEmpty()) {
                         _uiState.update {
                             it.copy(
                                 isPlanning = false,
-                                errorMessage = "No direct or connecting buses found between ${origin.routeName} and ${dest.routeName}."
+                                errorMessage = "No direct or transfer buses found between these stops right now.",
+                                routes = emptyList()
                             )
                         }
                     } else {
                         _uiState.update {
                             it.copy(
                                 isPlanning = false,
-                                routes = transferRoutes,
+                                routes = groupedRoutes,
                                 errorMessage = null
                             )
                         }
@@ -233,10 +247,23 @@ class JourneyPlannerViewModel(
                     _uiState.update {
                         it.copy(
                             isPlanning = false,
-                            errorMessage = "Unable to fetch journey plans. Please check your network connection."
+                            errorMessage = "Unable to fetch trip options from BMTC servers. Please retry.",
+                            routes = emptyList()
                         )
                     }
                 }
+        }
+    }
+
+    fun resetResults() {
+        _uiState.update {
+            it.copy(
+                routes = emptyList(),
+                originSuggestions = emptyList(),
+                destinationSuggestions = emptyList(),
+                errorMessage = null,
+                isPlanning = false
+            )
         }
     }
 }

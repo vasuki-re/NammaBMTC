@@ -1,6 +1,7 @@
 package vasuki.nammabmtc.ui.tracking
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.Job
@@ -15,6 +16,7 @@ import vasuki.nammabmtc.data.model.LiveLocationItem
 import vasuki.nammabmtc.data.model.RouteStopItem
 import vasuki.nammabmtc.data.model.VehicleItem
 import vasuki.nammabmtc.data.repository.BmtcRepository
+import vasuki.nammabmtc.data.repository.RecentSearchesRepository
 
 data class VehicleTrackingUiState(
     val searchQuery: String = "",
@@ -24,17 +26,28 @@ data class VehicleTrackingUiState(
     val selectedVehicle: VehicleItem? = null,
     val liveLocation: LiveLocationItem? = null,
     val routeStops: List<RouteStopItem> = emptyList(),
-    val focusPosition: LatLng? = null
+    val focusPosition: LatLng? = null,
+    val recentSearches: List<String> = emptyList()
 )
 
-class VehicleTrackingViewModel(
+class VehicleTrackingViewModel @JvmOverloads constructor(
+    application: Application,
     private val repository: BmtcRepository = BmtcRepository()
-) : ViewModel() {
+) : AndroidViewModel(application) {
 
+    private val recentRepo = RecentSearchesRepository(application)
     private val _uiState = MutableStateFlow(VehicleTrackingUiState())
     val uiState: StateFlow<VehicleTrackingUiState> = _uiState.asStateFlow()
 
     private var pollingJob: Job? = null
+
+    init {
+        loadRecents()
+    }
+
+    fun loadRecents() {
+        _uiState.update { it.copy(recentSearches = recentRepo.getRecentVehicles()) }
+    }
 
     fun updateSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query, errorMessage = null) }
@@ -75,7 +88,8 @@ class VehicleTrackingViewModel(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = "Unable to connect to BMTC tracking servers. Please check your network and retry."
+                            errorMessage = "Unable to connect to BMTC tracking servers. Please retry.",
+                            searchResults = emptyList()
                         )
                     }
                 }
@@ -85,6 +99,12 @@ class VehicleTrackingViewModel(
     fun trackVehicle(vehicle: VehicleItem) {
         val id = vehicle.vehicleId ?: return
         val regNo = vehicle.vehicleRegNo.orEmpty()
+        if (regNo.isNotBlank()) {
+            recentRepo.addRecentVehicle(regNo)
+            loadRecents()
+        }
+
+        stopTracking()
         _uiState.update {
             it.copy(
                 selectedVehicle = vehicle,
@@ -93,48 +113,41 @@ class VehicleTrackingViewModel(
             )
         }
 
-        pollingJob?.cancel()
         pollingJob = viewModelScope.launch {
             while (isActive) {
                 repository.getVehicleTripDetails(id)
                     .onSuccess { response ->
                         val live = response.liveLocation?.firstOrNull()
                         val stops = response.routeDetails.orEmpty()
-                        val pos = if (live?.latitude != null && live.longitude != null) {
-                            LatLng(live.latitude, live.longitude)
+                        val lat = live?.latitude
+                        val lon = live?.longitude
+                        val pos = if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
+                            LatLng(lat, lon)
                         } else null
 
-                        if (live == null && stops.isEmpty()) {
-                            _uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    errorMessage = "Bus $regNo has no active trip running at this moment."
-                                )
-                            }
-                        } else {
-                            _uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    liveLocation = live,
-                                    routeStops = stops,
-                                    focusPosition = pos,
-                                    errorMessage = null
-                                )
-                            }
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                liveLocation = live,
+                                routeStops = stops,
+                                focusPosition = pos,
+                                errorMessage = if (live == null) "Live GPS data is currently unavailable for this vehicle." else null
+                            )
                         }
                     }
                     .onFailure {
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
-                                errorMessage = "Live tracking unavailable for $regNo. Retrying..."
+                                errorMessage = "Failed to update bus location."
                             )
                         }
                     }
-                delay(10_000)
+                delay(10000)
             }
         }
     }
+
     fun resetSearch() {
         stopTracking()
         _uiState.update {
@@ -142,9 +155,9 @@ class VehicleTrackingViewModel(
                 selectedVehicle = null,
                 liveLocation = null,
                 routeStops = emptyList(),
-                searchResults = emptyList(),
                 focusPosition = null,
-                errorMessage = null
+                errorMessage = null,
+                isLoading = false
             )
         }
     }

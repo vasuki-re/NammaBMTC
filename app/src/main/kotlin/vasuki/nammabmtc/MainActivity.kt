@@ -2,9 +2,12 @@ package vasuki.nammabmtc
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,9 +56,30 @@ import vasuki.nammabmtc.ui.tracking.VehicleTrackingViewModel
 
 class MainActivity : ComponentActivity() {
 
-    private val vehicleViewModel: VehicleTrackingViewModel by viewModels()
-    private val routeViewModel: RouteTrackingViewModel by viewModels()
-    private val plannerViewModel: JourneyPlannerViewModel by viewModels()
+    private val vehicleViewModel: VehicleTrackingViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                @Suppress("UNCHECKED_CAST")
+                return VehicleTrackingViewModel(application) as T
+            }
+        }
+    }
+    private val routeViewModel: RouteTrackingViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                @Suppress("UNCHECKED_CAST")
+                return RouteTrackingViewModel(application) as T
+            }
+        }
+    }
+    private val plannerViewModel: JourneyPlannerViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                @Suppress("UNCHECKED_CAST")
+                return JourneyPlannerViewModel(application) as T
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,6 +115,9 @@ private fun BmtcAppContent(
     val isFullscreen = (selectedTab == 0 && vehicleState.liveLocation != null) ||
             (selectedTab == 1 && routeState.routeDetails != null)
 
+    BackHandler(enabled = selectedTab != 0 && !isFullscreen) {
+        selectedTab = 0
+    }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {

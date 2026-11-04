@@ -32,6 +32,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,6 +71,14 @@ fun RouteTrackingScreen(
     val state by viewModel.uiState.collectAsState()
     var viewMode by remember { mutableIntStateOf(1) }
 
+    BackHandler(enabled = state.selectedBus != null) {
+        viewModel.clearSelectedBus()
+    }
+
+    BackHandler(enabled = state.selectedBus == null && (state.routeDetails != null || state.matchedRoutes.isNotEmpty())) {
+        viewModel.resetSearch()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -86,7 +97,7 @@ fun RouteTrackingScreen(
                     ShadcnInput(
                         value = state.searchQuery,
                         onValueChange = { viewModel.updateSearchQuery(it) },
-                        placeholder = "Enter bus route (e.g. 401-AN, 258-C)",
+                        placeholder = "Enter bus route",
                         onSearch = { viewModel.searchRoute() },
                         modifier = Modifier.weight(1f)
                     )
@@ -98,18 +109,36 @@ fun RouteTrackingScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val samples = listOf("401-AN", "258-C", "KIA-9", "335-E")
-                    items(samples) { sample ->
-                        ShadcnBadge(
-                            text = sample,
-                            modifier = Modifier.clickable {
-                                viewModel.updateSearchQuery(sample)
-                                viewModel.searchRoute(sample)
+                if (state.recentSearches.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(state.recentSearches) { recent ->
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                    .clickable {
+                                        viewModel.updateSearchQuery(recent)
+                                        viewModel.searchRoute(recent)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.History,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = recent,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -307,6 +336,78 @@ fun RouteTrackingScreen(
                             borderColor = Green600,
                             contentColor = Green600
                         )
+                    }
+
+                    if (state.selectedBus != null) {
+                        val bus = state.selectedBus!!
+                        val busPlate = bus.vehicleNumber ?: "KA Bus"
+                        val service = bus.serviceType ?: "BMTC Ordinary"
+                        val eta = bus.eta.orEmpty()
+
+                        ShadcnCard(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(16.dp)
+                        ) {
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Default.DirectionsBus,
+                                            contentDescription = null,
+                                            tint = Green600,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column {
+                                            Text(
+                                                text = busPlate,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = service,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.clearSelectedBus() },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Close",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+
+                                if (eta.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = "ETA: $eta",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Green600
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+                                ShadcnButton(
+                                    text = "Track Bus $busPlate",
+                                    onClick = { onTrackVehicle(busPlate) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     }
                 }
             } else {

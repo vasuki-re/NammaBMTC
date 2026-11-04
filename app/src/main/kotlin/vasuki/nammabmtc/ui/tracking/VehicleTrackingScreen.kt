@@ -33,6 +33,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.History
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -67,6 +69,10 @@ fun VehicleTrackingScreen(
     val state by viewModel.uiState.collectAsState()
     var viewMode by remember { mutableIntStateOf(1) }
 
+    BackHandler(enabled = state.liveLocation != null || state.searchResults.isNotEmpty()) {
+        viewModel.resetSearch()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -85,7 +91,7 @@ fun VehicleTrackingScreen(
                     ShadcnInput(
                         value = state.searchQuery,
                         onValueChange = { viewModel.updateSearchQuery(it) },
-                        placeholder = "Enter vehicle number (e.g. KA57F6076)",
+                        placeholder = "Enter vehicle number",
                         onSearch = { viewModel.searchVehicle() },
                         modifier = Modifier.weight(1f)
                     )
@@ -97,18 +103,36 @@ fun VehicleTrackingScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val samples = listOf("KA57F6076", "KA57F3624", "KA01AR3649", "KA57F3331")
-                    items(samples) { sample ->
-                        ShadcnBadge(
-                            text = sample,
-                            modifier = Modifier.clickable {
-                                viewModel.updateSearchQuery(sample)
-                                viewModel.searchVehicle(sample)
+                if (state.recentSearches.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(state.recentSearches) { recent ->
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                    .clickable {
+                                        viewModel.updateSearchQuery(recent)
+                                        viewModel.searchVehicle(recent)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.History,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = recent,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
-                        )
+                        }
                     }
                 }
             }
