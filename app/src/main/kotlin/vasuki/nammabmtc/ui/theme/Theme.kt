@@ -76,16 +76,27 @@ fun NammaBmtcTheme(
         ThemeMode.Dark -> true
     }
 
-    val baseScheme = when {
+    val colorScheme = when {
         useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            val dynamic = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            dynamic.copy(
+                surfaceTint = Color.Transparent,
+                outline = if (darkTheme) {
+                    dynamic.outlineVariant.copy(alpha = 0.50f)
+                } else {
+                    dynamic.outlineVariant.copy(alpha = 0.65f)
+                },
+                outlineVariant = if (darkTheme) {
+                    dynamic.outlineVariant.copy(alpha = 0.30f)
+                } else {
+                    dynamic.outlineVariant.copy(alpha = 0.35f)
+                }
+            )
         }
         darkTheme -> DarkColorScheme
         else -> LightColorScheme
     }
-
-    val colorScheme = baseScheme.copy(surfaceTint = Color.Transparent)
     val view = LocalView.current
 
     if (!view.isInEditMode) {
