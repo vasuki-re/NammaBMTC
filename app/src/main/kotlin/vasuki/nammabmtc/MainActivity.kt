@@ -25,9 +25,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -36,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,16 +48,20 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import vasuki.nammabmtc.data.repository.ThemePreferencesRepository
 import vasuki.nammabmtc.ui.components.ShadcnBadge
 import vasuki.nammabmtc.ui.planner.JourneyPlannerScreen
 import vasuki.nammabmtc.ui.planner.JourneyPlannerViewModel
 import vasuki.nammabmtc.ui.route.RouteTrackingScreen
 import vasuki.nammabmtc.ui.route.RouteTrackingViewModel
 import vasuki.nammabmtc.ui.theme.NammaBmtcTheme
+import vasuki.nammabmtc.ui.theme.ThemeSelectionSheet
 import vasuki.nammabmtc.ui.tracking.VehicleTrackingScreen
 import vasuki.nammabmtc.ui.tracking.VehicleTrackingViewModel
 
 class MainActivity : ComponentActivity() {
+
+    private val themePrefsRepository by lazy { ThemePreferencesRepository(applicationContext) }
 
     private val vehicleViewModel: VehicleTrackingViewModel by viewModels {
         object : ViewModelProvider.Factory {
@@ -85,12 +92,30 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            NammaBmtcTheme {
+            val currentThemeMode by themePrefsRepository.themeMode.collectAsState()
+            val useDynamicColor by themePrefsRepository.dynamicColor.collectAsState()
+            var showThemeSheet by remember { mutableStateOf(false) }
+
+            NammaBmtcTheme(
+                themeMode = currentThemeMode,
+                useDynamicColor = useDynamicColor
+            ) {
                 BmtcAppContent(
                     vehicleViewModel = vehicleViewModel,
                     routeViewModel = routeViewModel,
-                    plannerViewModel = plannerViewModel
+                    plannerViewModel = plannerViewModel,
+                    onOpenThemeSettings = { showThemeSheet = true }
                 )
+
+                if (showThemeSheet) {
+                    ThemeSelectionSheet(
+                        themeMode = currentThemeMode,
+                        onThemeModeChange = { themePrefsRepository.setThemeMode(it) },
+                        useDynamicColor = useDynamicColor,
+                        onDynamicColorChange = { themePrefsRepository.setDynamicColor(it) },
+                        onDismissRequest = { showThemeSheet = false }
+                    )
+                }
             }
         }
     }
@@ -106,7 +131,8 @@ private enum class BmtcTab(val title: String, val icon: ImageVector) {
 private fun BmtcAppContent(
     vehicleViewModel: VehicleTrackingViewModel,
     routeViewModel: RouteTrackingViewModel,
-    plannerViewModel: JourneyPlannerViewModel
+    plannerViewModel: JourneyPlannerViewModel,
+    onOpenThemeSettings: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val vehicleState by vehicleViewModel.uiState.collectAsState()
@@ -122,7 +148,7 @@ private fun BmtcAppContent(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             if (!isFullscreen) {
-                BmtcTopBar()
+                BmtcTopBar(onOpenThemeSettings = onOpenThemeSettings)
             }
         },
         bottomBar = {
@@ -165,7 +191,9 @@ private fun BmtcAppContent(
 }
 
 @Composable
-private fun BmtcTopBar() {
+private fun BmtcTopBar(
+    onOpenThemeSettings: () -> Unit
+) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface
@@ -209,12 +237,29 @@ private fun BmtcTopBar() {
                 }
             }
 
-            ShadcnBadge(
-                text = "BENGALURU",
-                backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                borderColor = MaterialTheme.colorScheme.outline
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ShadcnBadge(
+                    text = "BENGALURU",
+                    backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    borderColor = MaterialTheme.colorScheme.outline
+                )
+
+                IconButton(
+                    onClick = onOpenThemeSettings,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Palette,
+                        contentDescription = "Theme Settings",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
         }
     }
 }
