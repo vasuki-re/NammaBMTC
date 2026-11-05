@@ -283,27 +283,31 @@ fun RouteTrackingScreen(
             }
 
             if (viewMode == 1) {
-                val busMarkers = state.activeBuses.mapNotNull { bus ->
-                    val lat = bus.centerLat
-                    val lon = bus.centerLong
-                    if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
-                        MapMarkerData(
-                            id = bus.vehicleId?.toString() ?: bus.vehicleNumber.orEmpty(),
-                            position = LatLng(lat, lon),
-                            title = bus.vehicleNumber ?: "BMTC Bus",
-                            snippet = "Status: Live | ETA: ${bus.eta.orEmpty()}",
-                            heading = bus.heading ?: 0f,
-                            isBus = true
-                        )
-                    } else null
+                val busMarkers = remember(state.activeBuses) {
+                    state.activeBuses.mapNotNull { bus ->
+                        val lat = bus.centerLat
+                        val lon = bus.centerLong
+                        if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
+                            MapMarkerData(
+                                id = bus.vehicleId?.toString() ?: bus.vehicleNumber.orEmpty(),
+                                position = LatLng(lat, lon),
+                                title = bus.vehicleNumber ?: "BMTC Bus",
+                                snippet = "Status: Live | ETA: ${bus.eta.orEmpty()}",
+                                heading = bus.heading ?: 0f,
+                                isBus = true
+                            )
+                        } else null
+                    }
                 }
 
-                val stopPositions = state.stops.mapNotNull { stop ->
-                    val lat = stop.centerLat
-                    val lon = stop.centerLong
-                    if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
-                        LatLng(lat, lon)
-                    } else null
+                val stopPositions = remember(state.stops) {
+                    state.stops.mapNotNull { stop ->
+                        val lat = stop.centerLat
+                        val lon = stop.centerLong
+                        if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
+                            LatLng(lat, lon)
+                        } else null
+                    }
                 }
 
                 Box(

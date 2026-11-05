@@ -311,25 +311,29 @@ fun VehicleTrackingScreen(
             }
 
             if (viewMode == 1) {
-                val markers = if (busPos != null) {
-                    listOf(
-                        MapMarkerData(
-                            id = live.vehicleId?.toString() ?: "bus",
-                            position = busPos,
-                            title = live.vehicleNumber ?: "BMTC Bus",
-                            snippet = "Route: ${live.routeNo.orEmpty()} | Next: ${live.nextStop.orEmpty()}",
-                            heading = live.heading ?: 0f,
-                            isBus = true
+                val markers = remember(busPos, live.heading, live.vehicleNumber, live.routeNo, live.nextStop) {
+                    if (busPos != null) {
+                        listOf(
+                            MapMarkerData(
+                                id = live.vehicleId?.toString() ?: "bus",
+                                position = busPos,
+                                title = live.vehicleNumber ?: "BMTC Bus",
+                                snippet = "Route: ${live.routeNo.orEmpty()} | Next: ${live.nextStop.orEmpty()}",
+                                heading = live.heading ?: 0f,
+                                isBus = true
+                            )
                         )
-                    )
-                } else emptyList()
+                    } else emptyList()
+                }
 
-                val stopPositions = state.routeStops.mapNotNull { stop ->
-                    val lat = stop.latitude
-                    val lon = stop.longitude
-                    if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
-                        LatLng(lat, lon)
-                    } else null
+                val stopPositions = remember(state.routeStops) {
+                    state.routeStops.mapNotNull { stop ->
+                        val lat = stop.latitude
+                        val lon = stop.longitude
+                        if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
+                            LatLng(lat, lon)
+                        } else null
+                    }
                 }
 
                 Box(
@@ -346,11 +350,51 @@ fun VehicleTrackingScreen(
                     )
                 }
             } else {
-                val currentStopIndex = state.routeStops.indexOfFirst {
-                    it.stationName.equals(live.nextStop, ignoreCase = true) ||
-                            it.stationName.equals(live.previousStop, ignoreCase = true)
-                }.let { if (it == -1) 0 else it }
+                val currentStopIndex = remember(state.routeStops, live) {
+                    if (state.routeStops.isEmpty()) return@remember -1
 
+                    val cleanNext = live.nextStop?.replace(Regex("\\s*\\(.*?\\)"), "")?.trim()
+                    val cleanPrev = live.previousStop?.replace(Regex("\\s*\\(.*?\\)"), "")?.trim()
+                    val nameIndex = state.routeStops.indexOfFirst { stop ->
+                        val sName = stop.stationName.orEmpty().trim()
+                        if (sName.isEmpty()) false
+                        else (cleanNext != null && cleanNext.contains(sName, ignoreCase = true)) ||
+                                (cleanPrev != null && cleanPrev.contains(sName, ignoreCase = true))
+                    }
+
+                    if (nameIndex != -1) {
+                        return@remember nameIndex
+                    }
+
+                    val busLat = live.latitude
+                    val busLon = live.longitude
+                    var closestIndex = -1
+                    var minDistanceSq = Double.MAX_VALUE
+                    if (busLat != null && busLon != null && busLat in 11.0..15.5 && busLon in 75.0..80.0) {
+                        state.routeStops.forEachIndexed { index, stop ->
+                            val sLat = stop.latitude
+                            val sLon = stop.longitude
+                            if (sLat != null && sLon != null && sLat in 11.0..15.5 && sLon in 75.0..80.0) {
+                                val dLat = sLat - busLat
+                                val dLon = sLon - busLon
+                                val distSq = dLat * dLat + dLon * dLon
+                                if (distSq < minDistanceSq) {
+                                    minDistanceSq = distSq
+                                    closestIndex = index
+                                }
+                            }
+                        }
+                    }
+
+                    if (closestIndex != -1 && minDistanceSq < 0.002) {
+                        return@remember closestIndex
+                    }
+
+                    val firstUpcoming = state.routeStops.indexOfFirst {
+                        it.actualArrivalTime.isNullOrBlank() || it.actualArrivalTime == "N/A"
+                    }
+                    if (firstUpcoming != -1) firstUpcoming else -1
+                }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -359,8 +403,8 @@ fun VehicleTrackingScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     itemsIndexed(state.routeStops) { index, stop ->
-                        val isCurrent = index == currentStopIndex
-                        val isPassed = index < currentStopIndex
+                        val isCurrent = currentStopIndex != -1 && index == currentStopIndex
+                        val isPassed = currentStopIndex != -1 && index < currentStopIndex
 
                         Row(
                             modifier = Modifier

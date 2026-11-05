@@ -36,6 +36,9 @@ data class MapMarkerData(
     val isBus: Boolean = true
 )
 
+private val busMarkerCache = HashMap<Int, Drawable>()
+private var cachedStopDrawable: Drawable? = null
+
 @Composable
 fun BusMapView(
     modifier: Modifier = Modifier,
@@ -83,7 +86,6 @@ fun BusMapView(
         mapView.onResume()
         onDispose {
             mapView.onPause()
-            mapView.onDetach()
         }
     }
 
@@ -95,8 +97,30 @@ fun BusMapView(
             mapView.controller.animateTo(
                 GeoPoint(focusPosition.latitude, focusPosition.longitude),
                 14.5,
-                700L
+                600L
             )
+        }
+    }
+
+    LaunchedEffect(stopPositions) {
+        if (stopPositions.size >= 2 && focusPosition == null) {
+            val valid = stopPositions.filter { it.latitude in 11.0..15.5 && it.longitude in 75.0..80.0 }
+            if (valid.size >= 2) {
+                var minLat = Double.MAX_VALUE
+                var maxLat = -Double.MAX_VALUE
+                var minLon = Double.MAX_VALUE
+                var maxLon = -Double.MAX_VALUE
+                for (p in valid) {
+                    if (p.latitude < minLat) minLat = p.latitude
+                    if (p.latitude > maxLat) maxLat = p.latitude
+                    if (p.longitude < minLon) minLon = p.longitude
+                    if (p.longitude > maxLon) maxLon = p.longitude
+                }
+                if (minLat < maxLat && minLon < maxLon) {
+                    val bbox = BoundingBox(maxLat + 0.015, maxLon + 0.015, minLat - 0.015, minLon - 0.015)
+                    mapView.zoomToBoundingBox(bbox, true, 70)
+                }
+            }
         }
     }
 
@@ -122,7 +146,7 @@ fun BusMapView(
                 }
                 map.overlays.add(polyline)
 
-                val stopDrawable = rememberStopMarkerDrawable(context)
+                val stopDrawable = getCachedStopMarkerDrawable(context)
                 validStops.forEachIndexed { index, latLng ->
                     val stopMarker = Marker(map).apply {
                         position = GeoPoint(latLng.latitude, latLng.longitude)
@@ -133,23 +157,6 @@ fun BusMapView(
                     }
                     map.overlays.add(stopMarker)
                 }
-
-                if (focusPosition == null && geoPoints.isNotEmpty()) {
-                    var minLat = Double.MAX_VALUE
-                    var maxLat = -Double.MAX_VALUE
-                    var minLon = Double.MAX_VALUE
-                    var maxLon = -Double.MAX_VALUE
-                    for (p in geoPoints) {
-                        if (p.latitude < minLat) minLat = p.latitude
-                        if (p.latitude > maxLat) maxLat = p.latitude
-                        if (p.longitude < minLon) minLon = p.longitude
-                        if (p.longitude > maxLon) maxLon = p.longitude
-                    }
-                    if (minLat < maxLat && minLon < maxLon) {
-                        val bbox = BoundingBox(maxLat + 0.015, maxLon + 0.015, minLat - 0.015, minLon - 0.015)
-                        map.zoomToBoundingBox(bbox, true, 70)
-                    }
-                }
             }
 
             val validBuses = busMarkers.filter {
@@ -159,7 +166,7 @@ fun BusMapView(
             validBuses.forEach { data ->
                 val busMarker = Marker(map).apply {
                     position = GeoPoint(data.position.latitude, data.position.longitude)
-                    icon = createMinimalBusMarkerDrawable(context, data.heading)
+                    icon = getCachedBusMarkerDrawable(context, data.heading)
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                     title = data.title
                     snippet = data.snippet
@@ -170,13 +177,12 @@ fun BusMapView(
                 }
                 map.overlays.add(busMarker)
             }
-
-            map.invalidate()
         }
     )
 }
 
-private fun rememberStopMarkerDrawable(context: Context): Drawable {
+private fun getCachedStopMarkerDrawable(context: Context): Drawable {
+    cachedStopDrawable?.let { return it }
     val density = context.resources.displayMetrics.density
     val size = (12 * density).toInt()
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -196,10 +202,15 @@ private fun rememberStopMarkerDrawable(context: Context): Drawable {
     canvas.drawCircle(size / 2f, size / 2f, radius, fillPaint)
     canvas.drawCircle(size / 2f, size / 2f, radius, strokePaint)
 
-    return BitmapDrawable(context.resources, bitmap)
+    val drawable = BitmapDrawable(context.resources, bitmap)
+    cachedStopDrawable = drawable
+    return drawable
 }
 
-private fun createMinimalBusMarkerDrawable(context: Context, heading: Float): Drawable {
+private fun getCachedBusMarkerDrawable(context: Context, heading: Float): Drawable {
+    val quantHeading = ((heading % 360f + 360f) % 360f / 15f).toInt() * 15
+    busMarkerCache[quantHeading]?.let { return it }
+
     val density = context.resources.displayMetrics.density
     val size = (44 * density).toInt()
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -208,13 +219,12 @@ private fun createMinimalBusMarkerDrawable(context: Context, heading: Float): Dr
 
     val brandColor = android.graphics.Color.rgb(190, 24, 93)
     val iconColor = android.graphics.Color.rgb(15, 23, 42)
-
     val circleRadius = 14f * density
 
     canvas.save()
-    canvas.rotate(heading, center, center)
+    canvas.rotate(quantHeading.toFloat(), center, center)
 
-    val hasHeading = heading > 1f && heading < 359f
+    val hasHeading = quantHeading > 0 && quantHeading < 360
     if (hasHeading) {
         val arrowPath = Path().apply {
             moveTo(center, center - circleRadius - (6f * density))
@@ -283,5 +293,7 @@ private fun createMinimalBusMarkerDrawable(context: Context, heading: Float): Dr
 
     canvas.restore()
 
-    return BitmapDrawable(context.resources, bitmap)
+    val drawable = BitmapDrawable(context.resources, bitmap)
+    busMarkerCache[quantHeading] = drawable
+    return drawable
 }
