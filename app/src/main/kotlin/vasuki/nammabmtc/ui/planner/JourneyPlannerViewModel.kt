@@ -234,10 +234,15 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                             )
                         }
                     } else {
+                        val dedupedRoutes = groupedRoutes.distinctBy { routeGroup ->
+                            routeGroup.joinToString("->") { leg ->
+                                "${leg.routeNo}_${leg.busNo}_${leg.fromStationName}_${leg.toStationName}"
+                            }
+                        }
                         _uiState.update {
                             it.copy(
                                 isPlanning = false,
-                                routes = groupedRoutes,
+                                routes = dedupedRoutes,
                                 errorMessage = null
                             )
                         }

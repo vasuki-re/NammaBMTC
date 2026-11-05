@@ -114,7 +114,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             repository.getRouteDetails(parentId)
                 .onSuccess { response ->
-                    val upBuses = response.up?.activeBuses.orEmpty()
+                    val upBuses = response.up?.activeBuses.orEmpty().distinctBy { it.vehicleId ?: it.vehicleNumber }
                     val upStops = response.up?.stops.orEmpty()
                     _uiState.update {
                         it.copy(
@@ -145,7 +145,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
     fun setDirection(direction: Int) {
         val details = _uiState.value.routeDetails ?: return
         val dirData = if (direction == 0) details.up else details.down
-        val buses = dirData?.activeBuses.orEmpty()
+        val buses = dirData?.activeBuses.orEmpty().distinctBy { it.vehicleId ?: it.vehicleNumber }
         val stops = dirData?.stops.orEmpty()
         _uiState.update {
             it.copy(

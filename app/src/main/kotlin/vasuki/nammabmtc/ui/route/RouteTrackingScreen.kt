@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.android.gms.maps.model.LatLng
+import vasuki.nammabmtc.data.model.ActiveBusItem
 import vasuki.nammabmtc.ui.components.ShadcnBadge
 import vasuki.nammabmtc.ui.components.ShadcnButton
 import vasuki.nammabmtc.ui.components.ShadcnButtonVariant
@@ -415,6 +416,46 @@ fun RouteTrackingScreen(
                     }
                 }
             } else {
+                val stopBusesMap = remember(state.stops, state.activeBuses) {
+                    if (state.stops.isEmpty() || state.activeBuses.isEmpty()) {
+                        emptyMap<Int, List<ActiveBusItem>>()
+                    } else {
+                        val map = mutableMapOf<Int, MutableList<ActiveBusItem>>()
+                        val validStops = state.stops.mapIndexedNotNull { index, stop ->
+                            val lat = stop.centerLat
+                            val lon = stop.centerLong
+                            if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
+                                Triple(index, lat, lon)
+                            } else null
+                        }
+
+                        if (validStops.isNotEmpty()) {
+                            val maxDistanceThresholdSq = 0.005 * 0.005
+                            state.activeBuses.forEach { bus ->
+                                val bLat = bus.centerLat
+                                val bLon = bus.centerLong
+                                if (bLat != null && bLon != null && bLat in 11.0..15.5 && bLon in 75.0..80.0) {
+                                    var closestStopIndex = -1
+                                    var minDistanceSq = Double.MAX_VALUE
+                                    for (stop in validStops) {
+                                        val dLat = bLat - stop.second
+                                        val dLon = bLon - stop.third
+                                        val dSq = dLat * dLat + dLon * dLon
+                                        if (dSq < minDistanceSq) {
+                                            minDistanceSq = dSq
+                                            closestStopIndex = stop.first
+                                        }
+                                    }
+                                    if (closestStopIndex != -1 && minDistanceSq <= maxDistanceThresholdSq) {
+                                        map.getOrPut(closestStopIndex) { mutableListOf() }.add(bus)
+                                    }
+                                }
+                            }
+                        }
+                        map
+                    }
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -446,11 +487,8 @@ fun RouteTrackingScreen(
                     }
 
                     itemsIndexed(state.stops) { index, stop ->
-                        val matchingBus = state.activeBuses.firstOrNull { bus ->
-                            bus.centerLat != null && stop.centerLat != null &&
-                                    Math.abs(bus.centerLat - stop.centerLat) < 0.003 &&
-                                    Math.abs((bus.centerLong ?: 0.0) - (stop.centerLong ?: 0.0)) < 0.003
-                        }
+                        val busesAtStop = stopBusesMap[index].orEmpty()
+                        val hasBus = busesAtStop.isNotEmpty()
 
                         Row(
                             modifier = Modifier
@@ -462,7 +500,7 @@ fun RouteTrackingScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.width(32.dp)
                             ) {
-                                if (matchingBus != null) {
+                                if (hasBus) {
                                     Box(
                                         modifier = Modifier
                                             .size(26.dp)
@@ -494,7 +532,7 @@ fun RouteTrackingScreen(
                                 Text(
                                     text = stop.stationName.orEmpty(),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (matchingBus != null) FontWeight.Bold else FontWeight.Normal
+                                    fontWeight = if (hasBus) FontWeight.Bold else FontWeight.Normal
                                 )
                                 Text(
                                     text = "Stop ${index + 1}",
@@ -503,15 +541,22 @@ fun RouteTrackingScreen(
                                 )
                             }
 
-                            if (matchingBus != null) {
-                                ShadcnButton(
-                                    text = "Track ${matchingBus.vehicleNumber.orEmpty()}",
-                                    onClick = {
-                                        matchingBus.vehicleNumber?.let { onTrackVehicle(it) }
-                                    },
-                                    variant = ShadcnButtonVariant.OUTLINE,
-                                    modifier = Modifier.height(34.dp)
-                                )
+                            if (hasBus) {
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    busesAtStop.forEach { matchingBus ->
+                                        ShadcnButton(
+                                            text = "Track ${matchingBus.vehicleNumber.orEmpty()}",
+                                            onClick = {
+                                                matchingBus.vehicleNumber?.let { onTrackVehicle(it) }
+                                            },
+                                            variant = ShadcnButtonVariant.OUTLINE,
+                                            modifier = Modifier.height(34.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
 
