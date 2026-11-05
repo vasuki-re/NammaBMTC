@@ -57,6 +57,13 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
         val query = (queryOverride ?: _uiState.value.searchQuery).trim()
         if (query.isEmpty()) return
 
+        val numericId = query.toIntOrNull()
+        if (numericId != null) {
+            _uiState.update { it.copy(searchQuery = query, isLoading = true, errorMessage = null) }
+            trackVehicle(VehicleItem(vehicleId = numericId, vehicleRegNo = "Bus #$numericId"))
+            return
+        }
+
         _uiState.update { it.copy(searchQuery = query, isLoading = true, errorMessage = null) }
 
         viewModelScope.launch {
@@ -97,7 +104,15 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
     }
 
     fun trackVehicle(vehicle: VehicleItem) {
-        val id = vehicle.vehicleId ?: return
+        val id = vehicle.vehicleId ?: run {
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    errorMessage = "Vehicle identifier not found for this bus."
+                )
+            }
+            return
+        }
         val regNo = vehicle.vehicleRegNo.orEmpty()
         if (regNo.isNotBlank()) {
             recentRepo.addRecentVehicle(regNo)

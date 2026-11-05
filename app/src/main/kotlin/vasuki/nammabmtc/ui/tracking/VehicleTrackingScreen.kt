@@ -245,11 +245,12 @@ fun VehicleTrackingScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                 }
+                                val isTrackerOff = live.lastReceivedDateTimeFlag == 1
                                 ShadcnBadge(
-                                    text = "LIVE",
-                                    backgroundColor = Green100,
-                                    contentColor = Green600,
-                                    borderColor = Green600
+                                    text = if (isTrackerOff) "LAST KNOWN" else "LIVE",
+                                    backgroundColor = if (isTrackerOff) MaterialTheme.colorScheme.surfaceVariant else Green100,
+                                    contentColor = if (isTrackerOff) MaterialTheme.colorScheme.onSurfaceVariant else Green600,
+                                    borderColor = if (isTrackerOff) MaterialTheme.colorScheme.outline else Green600
                                 )
                             }
                         }
