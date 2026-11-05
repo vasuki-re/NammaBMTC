@@ -146,7 +146,7 @@ fun JourneyPlannerScreen(
             if (state.recentSearches.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(state.recentSearches) { pair ->
+                    items(state.recentSearches.take(5)) { pair ->
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)

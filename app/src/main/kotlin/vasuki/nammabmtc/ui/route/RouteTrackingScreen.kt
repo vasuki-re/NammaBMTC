@@ -113,7 +113,7 @@ fun RouteTrackingScreen(
                 if (state.recentSearches.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(state.recentSearches) { recent ->
+                        items(state.recentSearches.take(5)) { recent ->
                             Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
