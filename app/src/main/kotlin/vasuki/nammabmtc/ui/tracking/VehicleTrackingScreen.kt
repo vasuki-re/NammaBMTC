@@ -236,14 +236,16 @@ fun VehicleTrackingScreen(
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 if (!live.routeNo.isNullOrEmpty()) {
                                     ShadcnBadge(
                                         text = live.routeNo,
                                         backgroundColor = MaterialTheme.colorScheme.primary,
                                         contentColor = MaterialTheme.colorScheme.onPrimary
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
                                 }
                                 val isTrackerOff = live.lastReceivedDateTimeFlag == 1
                                 ShadcnBadge(
@@ -346,6 +348,7 @@ fun VehicleTrackingScreen(
                         modifier = Modifier.fillMaxSize(),
                         busMarkers = markers,
                         stopPositions = stopPositions,
+                        routeGeometry = state.routeWaypoints,
                         focusPosition = state.focusPosition ?: busPos
                     )
                 }

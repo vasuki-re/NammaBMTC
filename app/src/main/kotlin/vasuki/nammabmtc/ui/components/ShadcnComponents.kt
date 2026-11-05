@@ -216,7 +216,9 @@ fun ShadcnBadge(
             text = text,
             color = contentColor,
             fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

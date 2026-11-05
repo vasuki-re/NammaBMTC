@@ -321,6 +321,7 @@ fun RouteTrackingScreen(
                         modifier = Modifier.fillMaxSize(),
                         busMarkers = busMarkers,
                         stopPositions = stopPositions,
+                        routeGeometry = state.routeWaypoints,
                         focusPosition = state.focusPosition,
                         onMarkerClick = { marker ->
                             val bus = state.activeBuses.firstOrNull {

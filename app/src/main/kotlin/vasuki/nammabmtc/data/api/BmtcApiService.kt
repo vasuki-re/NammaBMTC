@@ -4,6 +4,7 @@ import retrofit2.http.Body
 import retrofit2.http.POST
 import vasuki.nammabmtc.data.model.RouteDetailsResponse
 import vasuki.nammabmtc.data.model.RouteSearchResponse
+import vasuki.nammabmtc.data.model.RouteWayPointResponse
 import vasuki.nammabmtc.data.model.StopSearchResponse
 import vasuki.nammabmtc.data.model.TripPlannerResponse
 import vasuki.nammabmtc.data.model.VehicleListResponse
@@ -40,4 +41,9 @@ interface BmtcApiService {
     suspend fun planTrip(
         @Body request: Map<String, @JvmSuppressWildcards Any>
     ): TripPlannerResponse
+
+    @POST("WebAPI/RoutePoints")
+    suspend fun getRouteWaypoints(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): RouteWayPointResponse
 }

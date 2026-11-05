@@ -27,6 +27,7 @@ data class VehicleTrackingUiState(
     val liveLocation: LiveLocationItem? = null,
     val routeStops: List<RouteStopItem> = emptyList(),
     val focusPosition: LatLng? = null,
+    val routeWaypoints: List<LatLng> = emptyList(),
     val recentSearches: List<String> = emptyList()
 )
 
@@ -149,6 +150,15 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                                 errorMessage = if (live == null) "Live GPS data is currently unavailable for this vehicle." else null
                             )
                         }
+                        val rId = stops.firstOrNull()?.routeId
+                        if (rId != null && _uiState.value.routeWaypoints.isEmpty()) {
+                            viewModelScope.launch {
+                                repository.getRouteWaypoints(rId)
+                                    .onSuccess { pts ->
+                                        _uiState.update { it.copy(routeWaypoints = pts) }
+                                    }
+                            }
+                        }
                     }
                     .onFailure {
                         _uiState.update {
@@ -171,6 +181,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                 liveLocation = null,
                 routeStops = emptyList(),
                 focusPosition = null,
+                routeWaypoints = emptyList(),
                 errorMessage = null,
                 isLoading = false
             )

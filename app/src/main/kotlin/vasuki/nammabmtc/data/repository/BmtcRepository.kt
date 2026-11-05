@@ -1,5 +1,7 @@
 package vasuki.nammabmtc.data.repository
 
+import android.util.LruCache
+import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import vasuki.nammabmtc.data.api.ApiClient
@@ -15,6 +17,28 @@ import vasuki.nammabmtc.data.model.VehicleTripDetailsResponse
 class BmtcRepository(
     private val api: BmtcApiService = ApiClient.service
 ) {
+    private val waypointsCache = LruCache<Int, List<LatLng>>(60)
+
+    suspend fun getRouteWaypoints(routeId: Int): Result<List<LatLng>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cached = waypointsCache.get(routeId)
+            if (cached != null) return@runCatching cached
+
+            val response = api.getRouteWaypoints(mapOf("routeid" to routeId))
+            val points = response.data.orEmpty().mapNotNull { item ->
+                val lat = item.latitude?.toDoubleOrNull()
+                val lon = item.longitude?.toDoubleOrNull()
+                if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
+                    LatLng(lat, lon)
+                } else null
+            }
+            if (points.isNotEmpty()) {
+                waypointsCache.put(routeId, points)
+            }
+            points
+        }
+    }
+
 
     suspend fun searchVehicle(regNo: String): Result<List<VehicleItem>> = withContext(Dispatchers.IO) {
         runCatching {

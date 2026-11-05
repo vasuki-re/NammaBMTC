@@ -27,8 +27,9 @@ data class RouteTrackingUiState(
     val activeBuses: List<ActiveBusItem> = emptyList(),
     val stops: List<RouteStopDetail> = emptyList(),
     val selectedBus: ActiveBusItem? = null,
-    val focusPosition: LatLng? = null,
-    val recentSearches: List<String> = emptyList()
+        val focusPosition: LatLng? = null,
+        val routeWaypoints: List<LatLng> = emptyList(),
+        val recentSearches: List<String> = emptyList()
 )
 
 class RouteTrackingViewModel @JvmOverloads constructor(
@@ -130,6 +131,12 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                             } else null
                         )
                     }
+                    val rId = upStops.firstOrNull()?.routeId
+                    if (rId != null) {
+                        loadWaypoints(rId)
+                    } else {
+                        _uiState.update { it.copy(routeWaypoints = emptyList()) }
+                    }
                 }
                 .onFailure {
                     _uiState.update {
@@ -155,6 +162,24 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 focusPosition = null,
                 selectedBus = null
             )
+        }
+        val rId = stops.firstOrNull()?.routeId
+        if (rId != null) {
+            loadWaypoints(rId)
+        } else {
+            _uiState.update { it.copy(routeWaypoints = emptyList()) }
+        }
+    }
+
+    private fun loadWaypoints(routeId: Int) {
+        viewModelScope.launch {
+            repository.getRouteWaypoints(routeId)
+                .onSuccess { waypoints ->
+                    _uiState.update { it.copy(routeWaypoints = waypoints) }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(routeWaypoints = emptyList()) }
+                }
         }
     }
 
@@ -184,6 +209,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 selectedBus = null,
                 focusPosition = null,
                 errorMessage = null,
+                routeWaypoints = emptyList(),
                 isLoading = false
             )
         }

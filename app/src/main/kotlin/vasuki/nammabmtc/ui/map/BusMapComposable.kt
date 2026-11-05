@@ -44,6 +44,7 @@ fun BusMapView(
     modifier: Modifier = Modifier,
     busMarkers: List<MapMarkerData> = emptyList(),
     stopPositions: List<LatLng> = emptyList(),
+    routeGeometry: List<LatLng> = emptyList(),
     focusPosition: LatLng? = null,
     onMarkerClick: (MapMarkerData) -> Unit = {}
 ) {
@@ -102,9 +103,10 @@ fun BusMapView(
         }
     }
 
-    LaunchedEffect(stopPositions) {
-        if (stopPositions.size >= 2 && focusPosition == null) {
-            val valid = stopPositions.filter { it.latitude in 11.0..15.5 && it.longitude in 75.0..80.0 }
+    LaunchedEffect(stopPositions, routeGeometry) {
+        val fitPoints = if (routeGeometry.size >= 2) routeGeometry else stopPositions
+        if (fitPoints.size >= 2 && focusPosition == null) {
+            val valid = fitPoints.filter { it.latitude in 11.0..15.5 && it.longitude in 75.0..80.0 }
             if (valid.size >= 2) {
                 var minLat = Double.MAX_VALUE
                 var maxLat = -Double.MAX_VALUE
@@ -136,16 +138,26 @@ fun BusMapView(
                 it.latitude in 11.0..15.5 && it.longitude in 75.0..80.0
             }
 
-            if (validStops.size >= 2) {
-                val geoPoints = validStops.map { GeoPoint(it.latitude, it.longitude) }
+            val polylinePoints = if (routeGeometry.size >= 2) {
+                routeGeometry.filter { it.latitude in 11.0..15.5 && it.longitude in 75.0..80.0 }
+            } else {
+                validStops
+            }
+
+            if (polylinePoints.size >= 2) {
+                val geoPoints = polylinePoints.map { GeoPoint(it.latitude, it.longitude) }
                 val polyline = Polyline(map).apply {
                     setPoints(geoPoints)
                     outlinePaint.color = android.graphics.Color.rgb(37, 99, 235)
-                    outlinePaint.strokeWidth = 8f
+                    outlinePaint.strokeWidth = 9f
+                    outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
+                    outlinePaint.strokeJoin = android.graphics.Paint.Join.ROUND
                     outlinePaint.isAntiAlias = true
                 }
                 map.overlays.add(polyline)
+            }
 
+            if (validStops.isNotEmpty()) {
                 val stopDrawable = getCachedStopMarkerDrawable(context)
                 validStops.forEachIndexed { index, latLng ->
                     val stopMarker = Marker(map).apply {

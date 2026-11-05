@@ -51,6 +51,8 @@ data class RouteStopItem(
     val tripId: Long? = null,
     @SerializedName("routeno")
     val routeNo: String? = null,
+    @SerializedName("routeid")
+    val routeId: Int? = null,
     @SerializedName("routename")
     val routeName: String? = null,
     @SerializedName("busno")
