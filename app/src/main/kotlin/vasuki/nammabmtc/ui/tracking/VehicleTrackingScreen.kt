@@ -353,27 +353,14 @@ fun VehicleTrackingScreen(
                     )
                 }
             } else {
-                val currentStopIndex = remember(state.routeStops, live) {
+                val currentStopIndex = remember(state.routeStops, live.latitude, live.longitude) {
                     if (state.routeStops.isEmpty()) return@remember -1
-
-                    val cleanNext = live.nextStop?.replace(Regex("\\s*\\(.*?\\)"), "")?.trim()
-                    val cleanPrev = live.previousStop?.replace(Regex("\\s*\\(.*?\\)"), "")?.trim()
-                    val nameIndex = state.routeStops.indexOfFirst { stop ->
-                        val sName = stop.stationName.orEmpty().trim()
-                        if (sName.isEmpty()) false
-                        else (cleanNext != null && cleanNext.contains(sName, ignoreCase = true)) ||
-                                (cleanPrev != null && cleanPrev.contains(sName, ignoreCase = true))
-                    }
-
-                    if (nameIndex != -1) {
-                        return@remember nameIndex
-                    }
 
                     val busLat = live.latitude
                     val busLon = live.longitude
-                    var closestIndex = -1
-                    var minDistanceSq = Double.MAX_VALUE
                     if (busLat != null && busLon != null && busLat in 11.0..15.5 && busLon in 75.0..80.0) {
+                        var closestIndex = -1
+                        var minDistanceSq = Double.MAX_VALUE
                         state.routeStops.forEachIndexed { index, stop ->
                             val sLat = stop.latitude
                             val sLon = stop.longitude
@@ -387,10 +374,9 @@ fun VehicleTrackingScreen(
                                 }
                             }
                         }
-                    }
-
-                    if (closestIndex != -1 && minDistanceSq < 0.002) {
-                        return@remember closestIndex
+                        if (closestIndex != -1) {
+                            return@remember closestIndex
+                        }
                     }
 
                     val firstUpcoming = state.routeStops.indexOfFirst {

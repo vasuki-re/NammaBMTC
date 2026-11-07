@@ -431,7 +431,6 @@ fun RouteTrackingScreen(
                         }
 
                         if (validStops.isNotEmpty()) {
-                            val maxDistanceThresholdSq = 0.005 * 0.005
                             state.activeBuses.forEach { bus ->
                                 val bLat = bus.centerLat
                                 val bLon = bus.centerLong
@@ -447,7 +446,7 @@ fun RouteTrackingScreen(
                                             closestStopIndex = stop.first
                                         }
                                     }
-                                    if (closestStopIndex != -1 && minDistanceSq <= maxDistanceThresholdSq) {
+                                    if (closestStopIndex != -1) {
                                         map.getOrPut(closestStopIndex) { mutableListOf() }.add(bus)
                                     }
                                 }
