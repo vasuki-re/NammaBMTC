@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Route
@@ -32,6 +33,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,10 +51,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import vasuki.nammabmtc.data.model.RouteSearchItem
+import vasuki.nammabmtc.data.repository.PresetsRepository
 import vasuki.nammabmtc.data.repository.ThemePreferencesRepository
 import vasuki.nammabmtc.ui.components.ShadcnBadge
 import vasuki.nammabmtc.ui.planner.JourneyPlannerScreen
 import vasuki.nammabmtc.ui.planner.JourneyPlannerViewModel
+import vasuki.nammabmtc.ui.presets.PresetsScreen
+import vasuki.nammabmtc.ui.presets.PresetsViewModel
 import vasuki.nammabmtc.ui.route.RouteTrackingScreen
 import vasuki.nammabmtc.ui.route.RouteTrackingViewModel
 import vasuki.nammabmtc.ui.theme.NammaBmtcTheme
@@ -62,6 +69,7 @@ import vasuki.nammabmtc.ui.tracking.VehicleTrackingViewModel
 class MainActivity : ComponentActivity() {
 
     private val themePrefsRepository by lazy { ThemePreferencesRepository(applicationContext) }
+    private val presetsRepository by lazy { PresetsRepository(applicationContext) }
 
     private val vehicleViewModel: VehicleTrackingViewModel by viewModels {
         object : ViewModelProvider.Factory {
@@ -87,6 +95,14 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    private val presetsViewModel: PresetsViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                @Suppress("UNCHECKED_CAST")
+                return PresetsViewModel(presetsRepository) as T
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -104,6 +120,7 @@ class MainActivity : ComponentActivity() {
                     vehicleViewModel = vehicleViewModel,
                     routeViewModel = routeViewModel,
                     plannerViewModel = plannerViewModel,
+                    presetsViewModel = presetsViewModel,
                     onOpenThemeSettings = { showThemeSheet = true }
                 )
 
@@ -124,7 +141,8 @@ class MainActivity : ComponentActivity() {
 private enum class BmtcTab(val title: String, val icon: ImageVector) {
     TRACK_BUS("Track Bus", Icons.Default.DirectionsBus),
     ROUTES("Routes", Icons.Default.AltRoute),
-    PLANNER("Planner", Icons.Default.Route)
+    PLANNER("Planner", Icons.Default.Route),
+    PRESETS("Presets", Icons.Default.Bookmarks)
 }
 
 @Composable
@@ -132,11 +150,13 @@ private fun BmtcAppContent(
     vehicleViewModel: VehicleTrackingViewModel,
     routeViewModel: RouteTrackingViewModel,
     plannerViewModel: JourneyPlannerViewModel,
+    presetsViewModel: PresetsViewModel,
     onOpenThemeSettings: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val vehicleState by vehicleViewModel.uiState.collectAsState()
     val routeState by routeViewModel.uiState.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val isFullscreen = (selectedTab == 0 && vehicleState.liveLocation != null) ||
             (selectedTab == 1 && routeState.routeDetails != null)
@@ -146,6 +166,7 @@ private fun BmtcAppContent(
     }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             if (!isFullscreen) {
                 BmtcTopBar(onOpenThemeSettings = onOpenThemeSettings)
@@ -183,6 +204,28 @@ private fun BmtcAppContent(
                         selectedTab = 0
                         vehicleViewModel.updateSearchQuery(busNo)
                         vehicleViewModel.searchVehicle(busNo)
+                    }
+                )
+                3 -> PresetsScreen(
+                    viewModel = presetsViewModel,
+                    snackbarHostState = snackbarHostState,
+                    onApplyJourney = { origin, destination ->
+                        selectedTab = 2
+                        plannerViewModel.selectRecentJourney(origin to destination)
+                    },
+                    onApplyRoute = { route ->
+                        selectedTab = 1
+                        val parentId = route.routeParentId
+                        if (parentId != null) {
+                            routeViewModel.selectRoute(RouteSearchItem(route.routeNo, parentId))
+                        } else {
+                            routeViewModel.searchRoute(route.routeNo)
+                        }
+                    },
+                    onApplyVehicle = { regNo ->
+                        selectedTab = 0
+                        vehicleViewModel.updateSearchQuery(regNo)
+                        vehicleViewModel.searchVehicle(regNo)
                     }
                 )
             }

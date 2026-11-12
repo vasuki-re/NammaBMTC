@@ -1,0 +1,288 @@
+package vasuki.nammabmtc.ui.presets
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import vasuki.nammabmtc.data.model.PresetItem
+import vasuki.nammabmtc.data.model.PresetRoute
+import vasuki.nammabmtc.data.model.RouteSearchItem
+import vasuki.nammabmtc.data.model.StopSearchItem
+import vasuki.nammabmtc.data.repository.BmtcRepository
+import vasuki.nammabmtc.data.repository.PresetsRepository
+import java.util.UUID
+
+data class PresetEditUiState(
+    val editingId: String? = null,
+    val name: String = "",
+    val originQuery: String = "",
+    val destinationQuery: String = "",
+    val originSuggestions: List<StopSearchItem> = emptyList(),
+    val destinationSuggestions: List<StopSearchItem> = emptyList(),
+    val isSearchingOrigin: Boolean = false,
+    val isSearchingDestination: Boolean = false,
+    val routeQuery: String = "",
+    val routeResults: List<RouteSearchItem> = emptyList(),
+    val isSearchingRoutes: Boolean = false,
+    val vehicleInput: String = "",
+    val selectedRoutes: List<PresetRoute> = emptyList(),
+    val selectedVehicles: List<String> = emptyList()
+)
+
+class PresetsViewModel(
+    private val presetsRepository: PresetsRepository,
+    private val repository: BmtcRepository = BmtcRepository()
+) : ViewModel() {
+
+    val presets: StateFlow<List<PresetItem>> = presetsRepository.presets
+
+    private val _editState = MutableStateFlow<PresetEditUiState?>(null)
+    val editState: StateFlow<PresetEditUiState?> = _editState.asStateFlow()
+
+    private var originSearchJob: Job? = null
+    private var destinationSearchJob: Job? = null
+    private var routeSearchJob: Job? = null
+
+    fun startNewPreset() {
+        originSearchJob?.cancel()
+        destinationSearchJob?.cancel()
+        routeSearchJob?.cancel()
+        _editState.value = PresetEditUiState()
+    }
+
+    fun startEdit(item: PresetItem) {
+        originSearchJob?.cancel()
+        destinationSearchJob?.cancel()
+        routeSearchJob?.cancel()
+        _editState.value = PresetEditUiState(
+            editingId = item.id,
+            name = item.name,
+            originQuery = item.originName.orEmpty(),
+            destinationQuery = item.destinationName.orEmpty(),
+            selectedRoutes = item.routes,
+            selectedVehicles = item.vehicles
+        )
+    }
+
+    fun dismissEdit() {
+        originSearchJob?.cancel()
+        destinationSearchJob?.cancel()
+        routeSearchJob?.cancel()
+        _editState.value = null
+    }
+
+    fun updateName(value: String) {
+        updateEdit { it.copy(name = value.take(MAX_NAME_LENGTH)) }
+    }
+
+    fun updateOriginQuery(query: String) {
+        updateEdit { it.copy(originQuery = query) }
+        originSearchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) {
+            originSearchJob = viewModelScope.launch {
+                delay(SEARCH_DEBOUNCE_MS)
+                updateEdit { it.copy(isSearchingOrigin = true) }
+                repository.searchStops(trimmed)
+                    .onSuccess { stops ->
+                        updateEdit { it.copy(originSuggestions = stops, isSearchingOrigin = false) }
+                    }
+                    .onFailure {
+                        updateEdit { it.copy(isSearchingOrigin = false) }
+                    }
+            }
+        } else {
+            updateEdit { it.copy(originSuggestions = emptyList(), isSearchingOrigin = false) }
+        }
+    }
+
+    fun selectOrigin(stop: StopSearchItem) {
+        originSearchJob?.cancel()
+        updateEdit {
+            it.copy(
+                originQuery = stop.routeName.orEmpty(),
+                originSuggestions = emptyList(),
+                isSearchingOrigin = false
+            )
+        }
+    }
+
+    fun updateDestinationQuery(query: String) {
+        updateEdit { it.copy(destinationQuery = query) }
+        destinationSearchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) {
+            destinationSearchJob = viewModelScope.launch {
+                delay(SEARCH_DEBOUNCE_MS)
+                updateEdit { it.copy(isSearchingDestination = true) }
+                repository.searchStops(trimmed)
+                    .onSuccess { stops ->
+                        updateEdit { it.copy(destinationSuggestions = stops, isSearchingDestination = false) }
+                    }
+                    .onFailure {
+                        updateEdit { it.copy(isSearchingDestination = false) }
+                    }
+            }
+        } else {
+            updateEdit { it.copy(destinationSuggestions = emptyList(), isSearchingDestination = false) }
+        }
+    }
+
+    fun selectDestination(stop: StopSearchItem) {
+        destinationSearchJob?.cancel()
+        updateEdit {
+            it.copy(
+                destinationQuery = stop.routeName.orEmpty(),
+                destinationSuggestions = emptyList(),
+                isSearchingDestination = false
+            )
+        }
+    }
+
+    fun updateRouteQuery(query: String) {
+        updateEdit { it.copy(routeQuery = query) }
+        routeSearchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) {
+            routeSearchJob = viewModelScope.launch {
+                delay(SEARCH_DEBOUNCE_MS)
+                updateEdit { it.copy(isSearchingRoutes = true) }
+                repository.searchRoute(trimmed)
+                    .onSuccess { routes ->
+                        updateEdit { it.copy(routeResults = routes, isSearchingRoutes = false) }
+                    }
+                    .onFailure {
+                        updateEdit { it.copy(isSearchingRoutes = false) }
+                    }
+            }
+        } else {
+            updateEdit { it.copy(routeResults = emptyList(), isSearchingRoutes = false) }
+        }
+    }
+
+    fun addRoute(route: RouteSearchItem) {
+        addRouteInternal(route.routeNo.orEmpty(), route.routeParentId)
+    }
+
+    fun addRouteManual() {
+        val query = _editState.value?.routeQuery?.trim().orEmpty()
+        addRouteInternal(query, null)
+    }
+
+    private fun addRouteInternal(routeNo: String, routeParentId: Int?) {
+        val no = routeNo.trim()
+        if (no.isEmpty()) return
+        routeSearchJob?.cancel()
+        updateEdit { current ->
+            if (current.selectedRoutes.any { it.routeNo.equals(no, ignoreCase = true) }) {
+                current.copy(
+                    routeQuery = "",
+                    routeResults = emptyList(),
+                    isSearchingRoutes = false
+                )
+            } else {
+                current.copy(
+                    selectedRoutes = current.selectedRoutes + PresetRoute(no, routeParentId),
+                    routeQuery = "",
+                    routeResults = emptyList(),
+                    isSearchingRoutes = false
+                )
+            }
+        }
+    }
+
+    fun removeRoute(routeNo: String) {
+        updateEdit {
+            it.copy(
+                selectedRoutes = it.selectedRoutes.filterNot { route ->
+                    route.routeNo.equals(routeNo, ignoreCase = true)
+                }
+            )
+        }
+    }
+
+    fun updateVehicleInput(value: String) {
+        updateEdit { it.copy(vehicleInput = value) }
+    }
+
+    fun addVehicle() {
+        val input = _editState.value?.vehicleInput?.trim()?.uppercase().orEmpty()
+        if (input.isEmpty()) return
+        updateEdit { current ->
+            if (current.selectedVehicles.any { it.equals(input, ignoreCase = true) }) {
+                current.copy(vehicleInput = "")
+            } else {
+                current.copy(
+                    selectedVehicles = current.selectedVehicles + input,
+                    vehicleInput = ""
+                )
+            }
+        }
+    }
+
+    fun removeVehicle(regNo: String) {
+        updateEdit {
+            it.copy(
+                selectedVehicles = it.selectedVehicles.filterNot { vehicle ->
+                    vehicle.equals(regNo, ignoreCase = true)
+                }
+            )
+        }
+    }
+
+    fun savePreset(): Boolean {
+        val state = _editState.value ?: return false
+        val name = state.name.trim()
+        if (name.isEmpty()) return false
+        val origin = state.originQuery.trim()
+        val destination = state.destinationQuery.trim()
+        val hasJourney = origin.isNotEmpty() && destination.isNotEmpty()
+        val createdAt = state.editingId
+            ?.let { id -> presets.value.firstOrNull { it.id == id }?.createdAt }
+            ?: System.currentTimeMillis()
+        presetsRepository.upsert(
+            PresetItem(
+                id = state.editingId ?: UUID.randomUUID().toString(),
+                name = name,
+                createdAt = createdAt,
+                originName = if (hasJourney) origin else null,
+                destinationName = if (hasJourney) destination else null,
+                routes = state.selectedRoutes,
+                vehicles = state.selectedVehicles
+            )
+        )
+        originSearchJob?.cancel()
+        destinationSearchJob?.cancel()
+        routeSearchJob?.cancel()
+        _editState.value = null
+        return true
+    }
+
+    fun removePreset(id: String): PresetItem? = presetsRepository.remove(id)
+
+    fun restorePreset(item: PresetItem) = presetsRepository.restore(item)
+
+    fun togglePinned(id: String) {
+        val current = presets.value.firstOrNull { it.id == id } ?: return
+        presetsRepository.setPinned(id, !current.pinned)
+    }
+
+    fun toggleCollapsed(id: String) {
+        val current = presets.value.firstOrNull { it.id == id } ?: return
+        presetsRepository.setCollapsed(id, !current.collapsed)
+    }
+
+    private fun updateEdit(transform: (PresetEditUiState) -> PresetEditUiState) {
+        val current = _editState.value ?: return
+        _editState.value = transform(current)
+    }
+
+    companion object {
+        private const val MAX_NAME_LENGTH = 40
+        private const val SEARCH_DEBOUNCE_MS = 80L
+    }
+}

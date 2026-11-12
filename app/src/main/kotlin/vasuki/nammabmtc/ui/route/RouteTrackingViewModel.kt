@@ -27,9 +27,9 @@ data class RouteTrackingUiState(
     val activeBuses: List<ActiveBusItem> = emptyList(),
     val stops: List<RouteStopDetail> = emptyList(),
     val selectedBus: ActiveBusItem? = null,
-        val focusPosition: LatLng? = null,
-        val routeWaypoints: List<LatLng> = emptyList(),
-        val recentSearches: List<String> = emptyList()
+    val focusPosition: LatLng? = null,
+    val routeWaypoints: List<LatLng> = emptyList(),
+    val recentSearches: List<String> = emptyList()
 )
 
 class RouteTrackingViewModel @JvmOverloads constructor(
