@@ -4,6 +4,7 @@ import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.IOException
 import java.io.InterruptedIOException
+import kotlin.random.Random
 
 class BmtcRetryInterceptor : Interceptor {
 
@@ -54,12 +55,17 @@ class BmtcRetryInterceptor : Interceptor {
         }
     }
 
-    private fun backoffMs(attempt: Int): Long = if (attempt == 0) BACKOFF_FIRST_MS else BACKOFF_SECOND_MS
+    private fun backoffMs(attempt: Int): Long {
+        val base = if (attempt == 0) BACKOFF_FIRST_MS else BACKOFF_SECOND_MS
+        return (base * (JITTER_MIN + Random.nextDouble() * JITTER_SPAN)).toLong().coerceAtLeast(1L)
+    }
 
     private companion object {
         const val MAX_RETRIES = 2
         const val RETRY_BUDGET_MS = 15000L
         const val BACKOFF_FIRST_MS = 500L
         const val BACKOFF_SECOND_MS = 1500L
+        const val JITTER_MIN = 0.8
+        const val JITTER_SPAN = 0.4
     }
 }

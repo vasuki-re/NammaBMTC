@@ -2,116 +2,183 @@ package vasuki.nammabmtc.data.repository
 
 import android.util.LruCache
 import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import vasuki.nammabmtc.data.api.ApiClient
+import vasuki.nammabmtc.data.api.BmtcApiException
 import vasuki.nammabmtc.data.api.BmtcApiService
-import vasuki.nammabmtc.data.model.ActiveBusItem
+import vasuki.nammabmtc.data.cache.VehicleFleetCache
 import vasuki.nammabmtc.data.model.RouteDetailsResponse
 import vasuki.nammabmtc.data.model.RouteLegItem
 import vasuki.nammabmtc.data.model.RouteSearchItem
 import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.data.model.VehicleItem
 import vasuki.nammabmtc.data.model.VehicleTripDetailsResponse
+import java.util.Locale
+import kotlin.random.Random
 
 class BmtcRepository(
     private val api: BmtcApiService = ApiClient.service
 ) {
     private val waypointsCache = LruCache<Int, List<LatLng>>(60)
 
-    suspend fun getRouteWaypoints(routeId: Int): Result<List<LatLng>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cached = waypointsCache.get(routeId)
-            if (cached != null) return@runCatching cached
+    suspend fun getRouteWaypoints(routeId: Int): Result<List<LatLng>> = apiResult {
+        val cached = waypointsCache.get(routeId)
+        if (cached != null) return@apiResult cached
 
-            val response = api.getRouteWaypoints(mapOf("routeid" to routeId))
-            val points = response.data.orEmpty().mapNotNull { item ->
-                val lat = item.latitude?.toDoubleOrNull()
-                val lon = item.longitude?.toDoubleOrNull()
-                if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
-                    LatLng(lat, lon)
-                } else null
-            }
-            if (points.isNotEmpty()) {
-                waypointsCache.put(routeId, points)
-            }
-            points
+        val response = api.getRouteWaypoints(mapOf("routeid" to routeId, "lan" to "en"))
+        if (response.responseCode != null && response.responseCode != 200) {
+            throw BmtcApiException("Route map is unavailable right now.")
         }
+        val points = response.data.orEmpty().mapNotNull { item ->
+            val lat = item.latitude?.toDoubleOrNull()
+            val lon = item.longitude?.toDoubleOrNull()
+            if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
+                LatLng(lat, lon)
+            } else null
+        }
+        if (points.isNotEmpty()) {
+            waypointsCache.put(routeId, points)
+        }
+        points
     }
 
+    suspend fun searchVehicle(regNo: String): Result<List<VehicleItem>> = apiResult {
+        // Prefer the locally cached fleet (official app behavior); a successful
+        // empty answer from local filtering is authoritative.
+        val localMatches = VehicleFleetCache.find(regNo)
+        if (localMatches != null) return@apiResult localMatches
 
-    suspend fun searchVehicle(regNo: String): Result<List<VehicleItem>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val response = api.searchVehicle(mapOf("vehicleRegNo" to regNo.trim().uppercase()))
+        val request = mapOf(
+            "vehicleRegNo" to normalizeVehicleRegNo(regNo),
+            "lan" to "en"
+        )
+        retryEmpty(SEARCH_EMPTY_RETRIES, SEARCH_EMPTY_BACKOFF_MS) {
+            val response = api.searchVehicle(request)
+            requireEnvelope(response.isSuccess, response.responseCode, response.message)
             response.data.orEmpty()
         }
     }
 
-    suspend fun getVehicleTripDetails(vehicleId: Int): Result<VehicleTripDetailsResponse> = withContext(Dispatchers.IO) {
-        runCatching {
-            api.getVehicleTripDetails(mapOf("vehicleId" to vehicleId))
-        }
+    suspend fun getVehicleTripDetails(vehicleId: Int): Result<VehicleTripDetailsResponse> = apiResult {
+        val response = api.getVehicleTripDetails(
+            mapOf("vehicleId" to vehicleId, "lan" to "en")
+        )
+        requireEnvelope(response.isSuccess, response.responseCode, response.message)
+        response
     }
 
-    suspend fun searchRoute(query: String): Result<List<RouteSearchItem>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val response = api.searchRoute(mapOf("routetext" to query.trim().uppercase()))
+    suspend fun searchRoute(query: String): Result<List<RouteSearchItem>> = apiResult {
+        val request = mapOf(
+            "routetext" to query.trim().uppercase(Locale.ROOT),
+            "lan" to "en"
+        )
+        retryEmpty(SEARCH_EMPTY_RETRIES, SEARCH_EMPTY_BACKOFF_MS) {
+            val response = api.searchRoute(request)
+            requireEnvelope(response.isSuccess, response.responseCode, response.message)
             response.data.orEmpty()
         }
     }
 
-    suspend fun getRouteDetails(routeParentId: Int): Result<RouteDetailsResponse> = withContext(Dispatchers.IO) {
-        runCatching {
-            api.getRouteDetails(
-                mapOf(
-                    "routeid" to routeParentId,
-                    "servicetypeid" to 0
-                )
-            )
-        }
-    }
-
-    suspend fun searchStops(query: String): Result<List<StopSearchItem>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val response = api.searchStops(mapOf("stationName" to query.trim()))
-            response.data.orEmpty()
-        }
-    }
-
-    suspend fun planTrip(fromStop: StopSearchItem, toStop: StopSearchItem): Result<List<List<RouteLegItem>>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val fromId = fromStop.routeId ?: 0
-            val toId = toStop.routeId ?: 0
-            val fromLat = fromStop.centerLat ?: 0.0
-            val fromLon = fromStop.centerLon ?: 0.0
-            val toLat = toStop.centerLat ?: 0.0
-            val toLon = toStop.centerLon ?: 0.0
-
-            val request = mapOf(
-                "fromStationId" to fromId,
-                "toStationId" to toId,
-                "fromLatitude" to fromLat,
-                "fromLongitude" to fromLon,
-                "toLatitude" to toLat,
-                "toLongitude" to toLon,
+    suspend fun getRouteDetails(routeParentId: Int): Result<RouteDetailsResponse> = apiResult {
+        val response = api.getRouteDetails(
+            mapOf(
+                "routeid" to routeParentId,
+                "servicetypeid" to 0,
                 "lan" to "en"
             )
+        )
+        requireEnvelope(response.isSuccess, response.responseCode, response.message)
+        response
+    }
 
-            var attempt = 0
-            var routes: List<List<RouteLegItem>> = emptyList()
-            while (true) {
-                routes = api.planTrip(request).data?.transferRoutes.orEmpty()
-                if (routes.isNotEmpty() || attempt >= PLAN_EMPTY_RETRIES) break
-                delay(PLAN_EMPTY_BACKOFF_MS * (attempt + 1))
-                attempt++
-            }
-            routes
+    suspend fun searchStops(query: String): Result<List<StopSearchItem>> = apiResult {
+        val request = mapOf("stationName" to query.trim(), "lan" to "en")
+        retryEmpty(STOP_EMPTY_RETRIES, STOP_EMPTY_BACKOFF_MS) {
+            val response = api.searchStops(request)
+            requireEnvelope(response.isSuccess, response.responseCode, response.message)
+            response.data.orEmpty()
         }
     }
 
+    suspend fun planTrip(fromStop: StopSearchItem, toStop: StopSearchItem): Result<List<List<RouteLegItem>>> = apiResult {
+        val fromId = fromStop.routeId ?: 0
+        val toId = toStop.routeId ?: 0
+        val fromLat = fromStop.centerLat ?: 0.0
+        val fromLon = fromStop.centerLon ?: 0.0
+        val toLat = toStop.centerLat ?: 0.0
+        val toLon = toStop.centerLon ?: 0.0
+
+        val request = mapOf(
+            "fromStationId" to fromId,
+            "toStationId" to toId,
+            "fromLatitude" to fromLat,
+            "fromLongitude" to fromLon,
+            "toLatitude" to toLat,
+            "toLongitude" to toLon,
+            "lan" to "en"
+        )
+
+        retryEmpty(PLAN_EMPTY_RETRIES, PLAN_EMPTY_BACKOFF_MS) {
+            val response = api.planTrip(request)
+            requireEnvelope(response.isSuccess, response.responseCode, response.message)
+            response.data?.transferRoutes.orEmpty()
+        }
+    }
+
+    private suspend fun <T> apiResult(block: suspend () -> T): Result<T> =
+        withContext(Dispatchers.IO) {
+            try {
+                Result.success(block())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    /**
+     * A 200 with an empty payload is the server's way of saying "nothing yet";
+     * retry a bounded number of times before reporting a genuine miss.
+     */
+    private suspend fun <T> retryEmpty(
+        retries: Int,
+        firstDelayMs: Long,
+        block: suspend () -> List<T>
+    ): List<T> {
+        var attempt = 0
+        while (true) {
+            val items = block()
+            if (items.isNotEmpty() || attempt >= retries) return items
+            delay(jitter(firstDelayMs * (1L shl attempt)))
+            attempt++
+        }
+    }
+
+    private fun requireEnvelope(isSuccess: Boolean?, responseCode: Int?, message: String?) {
+        if (isSuccess == false || (responseCode != null && responseCode != 200)) {
+            throw BmtcApiException(
+                message?.trim()?.takeIf { it.isNotEmpty() } ?: "BMTC returned an unexpected response."
+            )
+        }
+    }
+
+    private fun jitter(baseMs: Long): Long =
+        (baseMs * (JITTER_MIN + Random.nextDouble() * JITTER_SPAN)).toLong().coerceAtLeast(1L)
+
+    private fun normalizeVehicleRegNo(value: String): String =
+        value.uppercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+
     companion object {
+        private const val SEARCH_EMPTY_RETRIES = 2
+        private const val SEARCH_EMPTY_BACKOFF_MS = 500L
+        private const val STOP_EMPTY_RETRIES = 1
+        private const val STOP_EMPTY_BACKOFF_MS = 400L
         private const val PLAN_EMPTY_RETRIES = 2
-        private const val PLAN_EMPTY_BACKOFF_MS = 800L
+        private const val PLAN_EMPTY_BACKOFF_MS = 500L
+        private const val JITTER_MIN = 0.8
+        private const val JITTER_SPAN = 0.4
     }
 }

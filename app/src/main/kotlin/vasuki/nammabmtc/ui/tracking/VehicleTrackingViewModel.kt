@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import vasuki.nammabmtc.data.api.apiMessageOr
+import vasuki.nammabmtc.data.cache.VehicleFleetCache
 import vasuki.nammabmtc.data.model.LiveLocationItem
 import vasuki.nammabmtc.data.model.RouteStopItem
 import vasuki.nammabmtc.data.model.VehicleItem
@@ -44,6 +46,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
 
     init {
         loadRecents()
+        viewModelScope.launch { VehicleFleetCache.prefetch() }
     }
 
     fun loadRecents() {
@@ -92,11 +95,13 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                         }
                     }
                 }
-                .onFailure {
+                .onFailure { error ->
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = "Unable to connect to BMTC tracking servers. Please retry.",
+                            errorMessage = error.apiMessageOr(
+                                "Unable to connect to BMTC tracking servers. Please retry."
+                            ),
                             searchResults = emptyList()
                         )
                     }
@@ -160,11 +165,11 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                             }
                         }
                     }
-                    .onFailure {
+                    .onFailure { error ->
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
-                                errorMessage = "Failed to update bus location."
+                                errorMessage = error.apiMessageOr("Failed to update bus location.")
                             )
                         }
                     }

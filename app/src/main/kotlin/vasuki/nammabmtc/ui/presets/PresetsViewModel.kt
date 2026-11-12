@@ -283,6 +283,6 @@ class PresetsViewModel(
 
     companion object {
         private const val MAX_NAME_LENGTH = 40
-        private const val SEARCH_DEBOUNCE_MS = 80L
+        private const val SEARCH_DEBOUNCE_MS = 300L
     }
 }

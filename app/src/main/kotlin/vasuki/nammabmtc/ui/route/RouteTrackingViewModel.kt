@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import vasuki.nammabmtc.data.api.apiMessageOr
 import vasuki.nammabmtc.data.model.ActiveBusItem
 import vasuki.nammabmtc.data.model.RouteDetailsResponse
 import vasuki.nammabmtc.data.model.RouteSearchItem
@@ -84,11 +85,13 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                         }
                     }
                 }
-                .onFailure {
+                .onFailure { error ->
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = "Unable to connect to BMTC route servers. Please retry.",
+                            errorMessage = error.apiMessageOr(
+                                "Unable to connect to BMTC route servers. Please retry."
+                            ),
                             matchedRoutes = emptyList()
                         )
                     }
@@ -138,11 +141,11 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                         _uiState.update { it.copy(routeWaypoints = emptyList()) }
                     }
                 }
-                .onFailure {
+                .onFailure { error ->
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = "Failed to load route details. Please retry."
+                            errorMessage = error.apiMessageOr("Failed to load route details. Please retry.")
                         )
                     }
                 }

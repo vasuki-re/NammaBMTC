@@ -4,12 +4,15 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import vasuki.nammabmtc.data.api.apiMessageOr
 import vasuki.nammabmtc.data.model.RouteLegItem
 import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.data.repository.BmtcRepository
@@ -63,7 +66,7 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
         val trimmed = query.trim()
         if (trimmed.length >= 2) {
             originSearchJob = viewModelScope.launch {
-                delay(80)
+                delay(SEARCH_DEBOUNCE_MS)
                 _uiState.update { it.copy(isSearchingOrigin = true) }
                 repository.searchStops(trimmed)
                     .onSuccess { stops ->
@@ -91,7 +94,7 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
         val trimmed = query.trim()
         if (trimmed.length >= 2) {
             destinationSearchJob = viewModelScope.launch {
-                delay(80)
+                delay(SEARCH_DEBOUNCE_MS)
                 _uiState.update { it.copy(isSearchingDestination = true) }
                 repository.searchStops(trimmed)
                     .onSuccess { stops ->
@@ -181,18 +184,35 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
         }
 
         viewModelScope.launch {
-            val origin = if (state.selectedOrigin != null && state.selectedOrigin.routeName.equals(originQ, ignoreCase = true)) {
-                state.selectedOrigin
-            } else {
-                repository.searchStops(originQ).getOrNull()?.firstOrNull()
+            val (originResult, destinationResult) = coroutineScope {
+                val originDeferred = async { resolveStop(state.selectedOrigin, originQ) }
+                val destinationDeferred = async { resolveStop(state.selectedDestination, destQ) }
+                originDeferred.await() to destinationDeferred.await()
             }
 
-            val destination = if (state.selectedDestination != null && state.selectedDestination.routeName.equals(destQ, ignoreCase = true)) {
-                state.selectedDestination
-            } else {
-                repository.searchStops(destQ).getOrNull()?.firstOrNull()
+            val originError = originResult.exceptionOrNull()
+            if (originError != null) {
+                _uiState.update {
+                    it.copy(
+                        isPlanning = false,
+                        errorMessage = originError.apiMessageOr("Unable to reach BMTC servers. Please retry.")
+                    )
+                }
+                return@launch
             }
 
+            val destinationError = destinationResult.exceptionOrNull()
+            if (destinationError != null) {
+                _uiState.update {
+                    it.copy(
+                        isPlanning = false,
+                        errorMessage = destinationError.apiMessageOr("Unable to reach BMTC servers. Please retry.")
+                    )
+                }
+                return@launch
+            }
+
+            val origin = originResult.getOrNull()
             if (origin == null) {
                 _uiState.update {
                     it.copy(
@@ -203,6 +223,7 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                 return@launch
             }
 
+            val destination = destinationResult.getOrNull()
             if (destination == null) {
                 _uiState.update {
                     it.copy(
@@ -248,15 +269,31 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                         }
                     }
                 }
-                .onFailure {
+                .onFailure { error ->
                     _uiState.update {
                         it.copy(
                             isPlanning = false,
-                            errorMessage = "Unable to fetch trip options from BMTC servers. Please retry.",
+                            errorMessage = error.apiMessageOr(
+                                "Unable to fetch trip options from BMTC servers. Please retry."
+                            ),
                             routes = emptyList()
                         )
                     }
                 }
+        }
+    }
+
+    /**
+     * Never guesses a stop: uses the explicit selection, otherwise requires an
+     * exact name match from the suggestions. Picking an arbitrary first result
+     * can silently plan a trip between the wrong stops.
+     */
+    private suspend fun resolveStop(selected: StopSearchItem?, query: String): Result<StopSearchItem?> {
+        if (selected != null && selected.routeName?.trim().equals(query, ignoreCase = true)) {
+            return Result.success(selected)
+        }
+        return repository.searchStops(query).map { stops ->
+            stops.firstOrNull { it.routeName?.trim().equals(query, ignoreCase = true) }
         }
     }
 
@@ -270,5 +307,9 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                 isPlanning = false
             )
         }
+    }
+
+    companion object {
+        private const val SEARCH_DEBOUNCE_MS = 300L
     }
 }

@@ -1,17 +1,48 @@
 package vasuki.nammabmtc.data.api
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.provider.Settings
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 object ApiClient {
     private const val BASE_URL = "https://bmtcmobileapi.karnataka.gov.in/"
+    private const val PREFS_NAME = "bmtc_device_identity"
+    private const val KEY_DEVICE_ID = "device_id"
+    private const val LEGACY_ANDROID_ID = "9774d56d682e549c"
+
+    @Volatile
+    private var deviceId: String = BmtcHeaderInterceptor.FALLBACK_DEVICE_ID
+
+    fun init(context: Context) {
+        deviceId = resolveDeviceId(context.applicationContext)
+    }
+
+    @SuppressLint("HardwareIds")
+    private fun resolveDeviceId(context: Context): String {
+        val androidId = runCatching {
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+        }.getOrNull()
+        if (!androidId.isNullOrBlank() && androidId != LEGACY_ANDROID_ID) {
+            return androidId
+        }
+
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.getString(KEY_DEVICE_ID, null)?.takeIf { it.isNotBlank() }?.let { return it }
+
+        val generated = UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_DEVICE_ID, generated).apply()
+        return generated
+    }
 
     private val okHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .addInterceptor(BmtcRetryInterceptor())
-            .addInterceptor(BmtcHeaderInterceptor())
+            .addInterceptor(BmtcHeaderInterceptor { deviceId })
             .addInterceptor(BmtcJsonUnquoteInterceptor())
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
