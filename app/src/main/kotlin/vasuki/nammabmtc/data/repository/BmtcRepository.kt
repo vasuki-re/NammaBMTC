@@ -3,6 +3,7 @@ package vasuki.nammabmtc.data.repository
 import android.util.LruCache
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import vasuki.nammabmtc.data.api.ApiClient
 import vasuki.nammabmtc.data.api.BmtcApiService
@@ -97,8 +98,20 @@ class BmtcRepository(
                 "lan" to "en"
             )
 
-            val response = api.planTrip(request)
-            response.data?.transferRoutes.orEmpty()
+            var attempt = 0
+            var routes: List<List<RouteLegItem>> = emptyList()
+            while (true) {
+                routes = api.planTrip(request).data?.transferRoutes.orEmpty()
+                if (routes.isNotEmpty() || attempt >= PLAN_EMPTY_RETRIES) break
+                delay(PLAN_EMPTY_BACKOFF_MS * (attempt + 1))
+                attempt++
+            }
+            routes
         }
+    }
+
+    companion object {
+        private const val PLAN_EMPTY_RETRIES = 2
+        private const val PLAN_EMPTY_BACKOFF_MS = 800L
     }
 }
