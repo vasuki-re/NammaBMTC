@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.sp
 import vasuki.nammabmtc.data.model.RouteSearchItem
 import vasuki.nammabmtc.data.repository.PresetsRepository
 import vasuki.nammabmtc.data.repository.ThemePreferencesRepository
-import vasuki.nammabmtc.ui.components.ShadcnBadge
 import vasuki.nammabmtc.ui.planner.JourneyPlannerScreen
 import vasuki.nammabmtc.ui.planner.JourneyPlannerViewModel
 import vasuki.nammabmtc.ui.presets.PresetsScreen
@@ -250,21 +249,6 @@ private fun BmtcTopBar(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DirectionsBus,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.size(10.dp))
                 Column {
                     Text(
                         text = "Namma BMTC",
@@ -284,13 +268,6 @@ private fun BmtcTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ShadcnBadge(
-                    text = "BENGALURU",
-                    backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    borderColor = MaterialTheme.colorScheme.outline
-                )
-
                 IconButton(
                     onClick = onOpenThemeSettings,
                     modifier = Modifier.size(32.dp)
