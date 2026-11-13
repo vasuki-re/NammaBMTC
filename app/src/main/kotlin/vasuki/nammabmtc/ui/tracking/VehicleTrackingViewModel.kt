@@ -130,7 +130,11 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
             it.copy(
                 selectedVehicle = vehicle,
                 isLoading = true,
-                errorMessage = null
+                errorMessage = null,
+                liveLocation = null,
+                routeStops = emptyList(),
+                focusPosition = null,
+                routeWaypoints = emptyList()
             )
         }
 
@@ -160,7 +164,10 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                             viewModelScope.launch {
                                 repository.getRouteWaypoints(rId)
                                     .onSuccess { pts ->
-                                        _uiState.update { it.copy(routeWaypoints = pts) }
+                                        val currentRouteId = _uiState.value.routeStops.firstOrNull()?.routeId
+                                        if (currentRouteId == rId) {
+                                            _uiState.update { it.copy(routeWaypoints = pts) }
+                                        }
                                     }
                             }
                         }
