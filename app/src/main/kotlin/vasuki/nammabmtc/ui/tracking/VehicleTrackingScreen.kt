@@ -1,21 +1,23 @@
 package vasuki.nammabmtc.ui.tracking
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -26,29 +28,34 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DirectionsBus
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Divider
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.delay
 import vasuki.nammabmtc.ui.components.ShadcnBadge
 import vasuki.nammabmtc.ui.components.ShadcnButton
 import vasuki.nammabmtc.ui.components.ShadcnCard
@@ -58,6 +65,7 @@ import vasuki.nammabmtc.ui.components.ShadcnLoading
 import vasuki.nammabmtc.ui.components.ShadcnSegmentedControl
 import vasuki.nammabmtc.ui.map.BusMapView
 import vasuki.nammabmtc.ui.map.MapMarkerData
+import vasuki.nammabmtc.ui.theme.Amber600
 import vasuki.nammabmtc.ui.theme.Green100
 import vasuki.nammabmtc.ui.theme.Green600
 
@@ -68,8 +76,20 @@ fun VehicleTrackingScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     var viewMode by remember { mutableIntStateOf(1) }
+    var recenterSignal by remember { mutableIntStateOf(0) }
+    val live = state.liveLocation
 
-    BackHandler(enabled = state.liveLocation != null || state.searchResults.isNotEmpty()) {
+    LifecycleResumeEffect(Unit) {
+        viewModel.setTrackingActive(true)
+        onPauseOrDispose { viewModel.setTrackingActive(false) }
+    }
+
+    BackHandler(
+        enabled = state.selectedVehicle != null ||
+            live != null ||
+            state.searchResults.isNotEmpty() ||
+            state.errorMessage != null
+    ) {
         viewModel.resetSearch()
     }
 
@@ -78,7 +98,7 @@ fun VehicleTrackingScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        if (state.liveLocation == null) {
+        if (live == null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -137,57 +157,94 @@ fun VehicleTrackingScreen(
                 }
             }
 
-            if (state.isLoading) {
-                ShadcnLoading(text = "Locating bus...")
-            } else if (state.errorMessage != null) {
-                ShadcnEmptyState(
-                    icon = Icons.Default.DirectionsBus,
-                    title = "Vehicle Not Found",
-                    description = state.errorMessage ?: "Check vehicle number and try again"
-                )
-            } else if (state.searchResults.size > 1 && state.selectedVehicle == null) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(state.searchResults) { vehicle ->
-                        ShadcnCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { viewModel.trackVehicle(vehicle) }
-                        ) {
-                            Row(
+            when {
+                state.isLoading -> {
+                    ShadcnLoading(
+                        text = "Locating bus...",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                state.selectedVehicle != null && state.refreshError != null -> {
+                    TrackingUnavailableState(
+                        icon = Icons.Default.WifiOff,
+                        title = "Can't load live location",
+                        description = state.refreshError ?: "BMTC did not respond.",
+                        actionLabel = "Retry",
+                        onAction = viewModel::refreshNow,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                state.selectedVehicle != null -> {
+                    TrackingUnavailableState(
+                        icon = Icons.Default.DirectionsBus,
+                        title = "Waiting for live GPS",
+                        description = "BMTC is not reporting this bus right now.",
+                        actionLabel = "Check again",
+                        onAction = viewModel::refreshNow,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                state.errorMessage != null -> {
+                    ShadcnEmptyState(
+                        icon = Icons.Default.DirectionsBus,
+                        title = if (state.searchFailed) "Can't search right now" else "Vehicle Not Found",
+                        description = state.errorMessage ?: "Check the vehicle number and try again.",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                state.searchResults.size > 1 && state.selectedVehicle == null -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(state.searchResults) { vehicle ->
+                            ShadcnCard(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                onClick = { viewModel.trackVehicle(vehicle) }
                             ) {
-                                Text(
-                                    text = vehicle.vehicleRegNo.orEmpty(),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                ShadcnBadge(text = "Track Now")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = vehicle.vehicleRegNo.orEmpty(),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    ShadcnBadge(text = "Track Now")
+                                }
                             }
                         }
                     }
                 }
-            } else {
-                ShadcnEmptyState(
-                    icon = Icons.Default.DirectionsBus,
-                    title = "Track Any BMTC Bus",
-                    description = "Enter vehicle number above or select an active bus to see live location on the map."
-                )
+
+                else -> {
+                    ShadcnEmptyState(
+                        icon = Icons.Default.DirectionsBus,
+                        title = "Track Any BMTC Bus",
+                        description = "Enter vehicle number above or select an active bus to see live location on the map.",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         } else {
-            val live = state.liveLocation!!
             val busPos = if (live.latitude != null &&
                 live.longitude != null &&
                 live.latitude in 11.0..15.5 &&
                 live.longitude in 75.0..80.0
             ) {
                 LatLng(live.latitude, live.longitude)
-            } else null
+            } else {
+                null
+            }
 
             val originStation = state.routeStops.firstOrNull()?.sourceStation
                 ?: state.routeStops.firstOrNull()?.stationName
@@ -247,12 +304,9 @@ fun VehicleTrackingScreen(
                                         contentColor = MaterialTheme.colorScheme.onPrimary
                                     )
                                 }
-                                val isTrackerOff = live.lastReceivedDateTimeFlag == 1
-                                ShadcnBadge(
-                                    text = if (isTrackerOff) "LAST KNOWN" else "LIVE",
-                                    backgroundColor = if (isTrackerOff) MaterialTheme.colorScheme.surfaceVariant else Green100,
-                                    contentColor = if (isTrackerOff) MaterialTheme.colorScheme.onSurfaceVariant else Green600,
-                                    borderColor = if (isTrackerOff) MaterialTheme.colorScheme.outline else Green600
+                                LiveStatusBadge(
+                                    isTrackerOff = live.lastReceivedDateTimeFlag == 1,
+                                    lastDataChangeAtMillis = state.lastDataChangeAtMillis
                                 )
                             }
                         }
@@ -291,14 +345,14 @@ fun VehicleTrackingScreen(
                             )
                         }
 
-                        if (!live.lastRefreshOn.isNullOrEmpty()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Last tracked : ${live.lastRefreshOn}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        FreshnessLabel(
+                            lastCheckedAtMillis = state.lastCheckedAtMillis,
+                            feedTime = live.lastRefreshOn,
+                            refreshError = state.refreshError,
+                            onRetry = viewModel::refreshNow
+                        )
                     }
                 }
 
@@ -313,7 +367,7 @@ fun VehicleTrackingScreen(
             }
 
             if (viewMode == 1) {
-                val markers = remember(busPos, live.heading, live.vehicleNumber, live.routeNo, live.nextStop) {
+                val markers = remember(busPos, live.heading, live.vehicleNumber, live.routeNo, live.nextStop, live.vehicleId) {
                     if (busPos != null) {
                         listOf(
                             MapMarkerData(
@@ -325,7 +379,9 @@ fun VehicleTrackingScreen(
                                 isBus = true
                             )
                         )
-                    } else emptyList()
+                    } else {
+                        emptyList()
+                    }
                 }
 
                 val stopPositions = remember(state.routeStops) {
@@ -334,7 +390,9 @@ fun VehicleTrackingScreen(
                         val lon = stop.longitude
                         if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
                             LatLng(lat, lon)
-                        } else null
+                        } else {
+                            null
+                        }
                     }
                 }
 
@@ -349,8 +407,26 @@ fun VehicleTrackingScreen(
                         busMarkers = markers,
                         stopPositions = stopPositions,
                         routeGeometry = state.routeWaypoints,
-                        focusPosition = state.focusPosition ?: busPos
+                        focusPosition = state.focusPosition ?: busPos,
+                        trackingKey = state.selectedVehicle?.vehicleId ?: live.vehicleId,
+                        recenterSignal = recenterSignal
                     )
+
+                    if (busPos != null) {
+                        FloatingActionButton(
+                            onClick = { recenterSignal++ },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .navigationBarsPadding()
+                                .padding(16.dp)
+                                .size(56.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MyLocation,
+                                contentDescription = "Recenter on bus"
+                            )
+                        }
+                    }
                 }
             } else {
                 val currentStopIndex = remember(state.routeStops, live.latitude, live.longitude) {
@@ -384,6 +460,7 @@ fun VehicleTrackingScreen(
                     }
                     if (firstUpcoming != -1) firstUpcoming else -1
                 }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -487,5 +564,139 @@ fun VehicleTrackingScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LiveStatusBadge(
+    isTrackerOff: Boolean,
+    lastDataChangeAtMillis: Long?
+) {
+    val now by produceState(System.currentTimeMillis(), lastDataChangeAtMillis) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(5_000)
+        }
+    }
+    val isStale = !isTrackerOff &&
+        lastDataChangeAtMillis != null &&
+        now - lastDataChangeAtMillis >= 90_000L
+
+    val label = when {
+        isTrackerOff -> "LAST KNOWN"
+        isStale -> "STALE"
+        else -> "LIVE"
+    }
+    val background = when {
+        isTrackerOff -> MaterialTheme.colorScheme.surfaceVariant
+        isStale -> MaterialTheme.colorScheme.surfaceVariant
+        else -> Green100
+    }
+    val content = when {
+        isTrackerOff -> MaterialTheme.colorScheme.onSurfaceVariant
+        isStale -> MaterialTheme.colorScheme.onSurface
+        else -> Green600
+    }
+    val border = when {
+        isTrackerOff -> MaterialTheme.colorScheme.outline
+        isStale -> Amber600
+        else -> Green600
+    }
+
+    ShadcnBadge(
+        text = label,
+        backgroundColor = background,
+        contentColor = content,
+        borderColor = border
+    )
+}
+
+@Composable
+private fun FreshnessLabel(
+    lastCheckedAtMillis: Long?,
+    feedTime: String?,
+    refreshError: String?,
+    onRetry: () -> Unit
+) {
+    if (lastCheckedAtMillis == null && feedTime.isNullOrBlank() && refreshError == null) return
+
+    val now by produceState(System.currentTimeMillis(), lastCheckedAtMillis) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(5_000)
+        }
+    }
+
+    val age = lastCheckedAtMillis?.let { (now - it).coerceAtLeast(0L) }
+    val ageLabel = when {
+        age == null -> null
+        age < 10_000L -> "checked just now"
+        age < 60_000L -> "checked ${age / 1_000}s ago"
+        else -> "checked ${age / 60_000}m ago"
+    }
+    val detail = listOfNotNull(
+        feedTime?.takeIf { it.isNotBlank() }?.let { "Feed $it" },
+        ageLabel
+    ).joinToString(" · ")
+
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (detail.isNotEmpty()) {
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (refreshError != null) {
+            TextButton(
+                onClick = onRetry,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Reconnecting to BMTC · tap to retry",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackingUnavailableState(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        ShadcnEmptyState(
+            icon = icon,
+            title = title,
+            description = description
+        )
+        ShadcnButton(
+            text = actionLabel,
+            onClick = onAction,
+            leadingIcon = Icons.Default.Refresh,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp)
+        )
+        Spacer(modifier = Modifier.height(24.dp))
     }
 }

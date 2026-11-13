@@ -1,5 +1,8 @@
 package vasuki.nammabmtc.ui.map
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -7,6 +10,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.location.Location
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -16,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.android.gms.maps.model.LatLng
 import java.io.File
 import org.osmdroid.config.Configuration
@@ -25,7 +33,9 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.Polyline
+import kotlin.math.abs
 
 data class MapMarkerData(
     val id: String,
@@ -46,6 +56,8 @@ fun BusMapView(
     stopPositions: List<LatLng> = emptyList(),
     routeGeometry: List<LatLng> = emptyList(),
     focusPosition: LatLng? = null,
+    trackingKey: Int? = null,
+    recenterSignal: Int = 0,
     onMarkerClick: (MapMarkerData) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -83,17 +95,54 @@ fun BusMapView(
         }
     }
 
-    DisposableEffect(mapView) {
-        mapView.onResume()
-        onDispose {
-            mapView.onPause()
+    val overlayState = remember(mapView) { MapOverlayState() }
+
+    LaunchedEffect(mapView, overlayState) {
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        mapView.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (overlayState.trackingKey != null &&
+                        (abs(event.x - downX) > touchSlop ||
+                            abs(event.y - downY) > touchSlop)
+                    ) {
+                        overlayState.autoFollow = false
+                    }
+                }
+
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (overlayState.trackingKey != null) {
+                        overlayState.autoFollow = false
+                    }
+                }
+            }
+            false
         }
     }
 
-    LaunchedEffect(focusPosition) {
-        if (focusPosition != null &&
-            focusPosition.latitude in 11.0..15.5 &&
-            focusPosition.longitude in 75.0..80.0
+    DisposableEffect(mapView) {
+        onDispose {
+            overlayState.busOverlays.values.forEach { cancelAnimation(it) }
+            mapView.onDetach()
+        }
+    }
+
+    LifecycleResumeEffect(mapView) {
+        mapView.onResume()
+        onPauseOrDispose { mapView.onPause() }
+    }
+
+    LaunchedEffect(focusPosition, trackingKey) {
+        if (trackingKey == null &&
+            focusPosition != null &&
+            isInBengaluru(focusPosition)
         ) {
             mapView.controller.animateTo(
                 GeoPoint(focusPosition.latitude, focusPosition.longitude),
@@ -103,23 +152,43 @@ fun BusMapView(
         }
     }
 
-    LaunchedEffect(stopPositions, routeGeometry) {
+    LaunchedEffect(recenterSignal, trackingKey) {
+        if (recenterSignal == 0 || trackingKey == null) return@LaunchedEffect
+        overlayState.autoFollow = true
+        val position = overlayState.busOverlays.values
+            .firstOrNull { isInBengaluru(it.target) }
+            ?.target
+            ?: return@LaunchedEffect
+        mapView.controller.animateTo(
+            GeoPoint(position.latitude, position.longitude),
+            mapView.zoomLevelDouble,
+            600L
+        )
+    }
+
+    LaunchedEffect(stopPositions, routeGeometry, focusPosition, trackingKey) {
+        if (trackingKey != null) return@LaunchedEffect
         val fitPoints = if (routeGeometry.size >= 2) routeGeometry else stopPositions
         if (fitPoints.size >= 2 && focusPosition == null) {
-            val valid = fitPoints.filter { it.latitude in 11.0..15.5 && it.longitude in 75.0..80.0 }
+            val valid = fitPoints.filter { isInBengaluru(it) }
             if (valid.size >= 2) {
                 var minLat = Double.MAX_VALUE
                 var maxLat = -Double.MAX_VALUE
                 var minLon = Double.MAX_VALUE
                 var maxLon = -Double.MAX_VALUE
-                for (p in valid) {
-                    if (p.latitude < minLat) minLat = p.latitude
-                    if (p.latitude > maxLat) maxLat = p.latitude
-                    if (p.longitude < minLon) minLon = p.longitude
-                    if (p.longitude > maxLon) maxLon = p.longitude
+                for (point in valid) {
+                    if (point.latitude < minLat) minLat = point.latitude
+                    if (point.latitude > maxLat) maxLat = point.latitude
+                    if (point.longitude < minLon) minLon = point.longitude
+                    if (point.longitude > maxLon) maxLon = point.longitude
                 }
                 if (minLat < maxLat && minLon < maxLon) {
-                    val bbox = BoundingBox(maxLat + 0.015, maxLon + 0.015, minLat - 0.015, minLon - 0.015)
+                    val bbox = BoundingBox(
+                        maxLat + 0.015,
+                        maxLon + 0.015,
+                        minLat - 0.015,
+                        minLon - 0.015
+                    )
                     mapView.zoomToBoundingBox(bbox, true, 70)
                 }
             }
@@ -132,66 +201,254 @@ fun BusMapView(
             .fillMaxSize()
             .clipToBounds(),
         update = { map ->
-            map.overlays.clear()
-
-            val validStops = stopPositions.filter {
-                it.latitude in 11.0..15.5 && it.longitude in 75.0..80.0
-            }
-
-            val polylinePoints = if (routeGeometry.size >= 2) {
-                routeGeometry.filter { it.latitude in 11.0..15.5 && it.longitude in 75.0..80.0 }
-            } else {
-                validStops
-            }
-
-            if (polylinePoints.size >= 2) {
-                val geoPoints = polylinePoints.map { GeoPoint(it.latitude, it.longitude) }
-                val polyline = Polyline(map).apply {
-                    setPoints(geoPoints)
-                    outlinePaint.color = android.graphics.Color.rgb(37, 99, 235)
-                    outlinePaint.strokeWidth = 9f
-                    outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
-                    outlinePaint.strokeJoin = android.graphics.Paint.Join.ROUND
-                    outlinePaint.isAntiAlias = true
-                }
-                map.overlays.add(polyline)
-            }
-
-            if (validStops.isNotEmpty()) {
-                val stopDrawable = getCachedStopMarkerDrawable(context)
-                validStops.forEachIndexed { index, latLng ->
-                    val stopMarker = Marker(map).apply {
-                        position = GeoPoint(latLng.latitude, latLng.longitude)
-                        icon = stopDrawable
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                        title = "Stop ${index + 1}"
-                        setOnMarkerClickListener { _, _ -> false }
-                    }
-                    map.overlays.add(stopMarker)
-                }
-            }
-
-            val validBuses = busMarkers.filter {
-                it.position.latitude in 11.0..15.5 && it.position.longitude in 75.0..80.0
-            }
-
-            validBuses.forEach { data ->
-                val busMarker = Marker(map).apply {
-                    position = GeoPoint(data.position.latitude, data.position.longitude)
-                    icon = getCachedBusMarkerDrawable(context, data.heading)
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    title = data.title
-                    snippet = data.snippet
-                    setOnMarkerClickListener { _, _ ->
-                        onMarkerClick(data)
-                        true
-                    }
-                }
-                map.overlays.add(busMarker)
-            }
+            val geometry = if (routeGeometry.size >= 2) routeGeometry else stopPositions
+            syncRoute(map, overlayState, geometry)
+            syncStops(map, overlayState, stopPositions, context)
+            syncBuses(map, overlayState, busMarkers, trackingKey, context, onMarkerClick)
+            reorderOverlays(map, overlayState)
+            map.invalidate()
         }
     )
 }
+
+private class MapOverlayState {
+    var polyline: Polyline? = null
+    var polylinePoints: List<LatLng>? = null
+    var stopMarkers: List<Marker> = emptyList()
+    var stopPoints: List<LatLng>? = null
+    val busOverlays = LinkedHashMap<String, BusOverlayState>()
+    var trackingKey: Int? = null
+    var hasCentered: Boolean = false
+    var autoFollow: Boolean = true
+}
+
+private class BusOverlayState(
+    val marker: Marker,
+    var target: LatLng,
+    var renderedPosition: LatLng,
+    var animator: ValueAnimator? = null
+)
+
+private fun syncRoute(
+    map: MapView,
+    state: MapOverlayState,
+    points: List<LatLng>
+) {
+    val valid = points.filter { isInBengaluru(it) }
+    if (state.polylinePoints == valid) return
+
+    state.polyline?.let { map.overlays.remove(it) }
+    state.polyline = null
+    state.polylinePoints = valid
+
+    if (valid.size < 2) return
+
+    val polyline = Polyline(map).apply {
+        setPoints(valid.map { GeoPoint(it.latitude, it.longitude) })
+        outlinePaint.color = android.graphics.Color.rgb(37, 99, 235)
+        outlinePaint.strokeWidth = 9f
+        outlinePaint.strokeCap = Paint.Cap.ROUND
+        outlinePaint.strokeJoin = Paint.Join.ROUND
+        outlinePaint.isAntiAlias = true
+    }
+    map.overlays.add(polyline)
+    state.polyline = polyline
+}
+
+private fun syncStops(
+    map: MapView,
+    state: MapOverlayState,
+    points: List<LatLng>,
+    context: Context
+) {
+    val valid = points.filter { isInBengaluru(it) }
+    if (state.stopPoints == valid) return
+
+    state.stopMarkers.forEach { map.overlays.remove(it) }
+    state.stopMarkers = emptyList()
+    state.stopPoints = valid
+
+    if (valid.isEmpty()) return
+
+    val stopDrawable = getCachedStopMarkerDrawable(context)
+    state.stopMarkers = valid.mapIndexed { index, latLng ->
+        val marker = Marker(map).apply {
+            position = GeoPoint(latLng.latitude, latLng.longitude)
+            icon = stopDrawable
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            title = "Stop ${index + 1}"
+            setOnMarkerClickListener { _, _ -> false }
+        }
+        map.overlays.add(marker)
+        marker
+    }
+}
+
+private fun syncBuses(
+    map: MapView,
+    state: MapOverlayState,
+    buses: List<MapMarkerData>,
+    trackingKey: Int?,
+    context: Context,
+    onMarkerClick: (MapMarkerData) -> Unit
+) {
+    val valid = buses.filter { isInBengaluru(it.position) }
+    val validIds = valid.map { it.id }.toSet()
+
+    val staleIds = state.busOverlays.keys.filter { it !in validIds }
+    for (id in staleIds) {
+        val overlay = state.busOverlays.remove(id) ?: continue
+        cancelAnimation(overlay)
+        map.overlays.remove(overlay.marker)
+    }
+
+    if (state.trackingKey != trackingKey) {
+        state.trackingKey = trackingKey
+        state.hasCentered = false
+        state.autoFollow = true
+    }
+
+    val isTrackingMode = trackingKey != null
+    val primaryId = if (isTrackingMode) valid.firstOrNull()?.id else null
+
+    for (bus in valid) {
+        val overlay = state.busOverlays[bus.id] ?: BusOverlayState(
+            marker = Marker(map).apply {
+                position = GeoPoint(bus.position.latitude, bus.position.longitude)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                map.overlays.add(this)
+            },
+            target = bus.position,
+            renderedPosition = bus.position
+        ).also { state.busOverlays[bus.id] = it }
+
+        overlay.marker.title = bus.title
+        overlay.marker.snippet = bus.snippet
+        overlay.marker.icon = getCachedBusMarkerDrawable(context, bus.heading)
+        overlay.marker.setOnMarkerClickListener { _, _ ->
+            onMarkerClick(bus)
+            true
+        }
+
+        if (overlay.target == bus.position) continue
+
+        val start = overlay.renderedPosition
+        cancelAnimation(overlay)
+        overlay.target = bus.position
+
+        val shouldAnimate = isTrackingMode && bus.id == primaryId
+        if (!shouldAnimate ||
+            start == bus.position ||
+            distanceMeters(start, bus.position) > SNAP_DISTANCE_M
+        ) {
+            overlay.marker.position = GeoPoint(bus.position.latitude, bus.position.longitude)
+            overlay.renderedPosition = bus.position
+        } else {
+            startBusAnimation(map, overlay, start, bus.position)
+        }
+    }
+
+    if (!isTrackingMode) return
+
+    val primary = primaryId?.let { state.busOverlays[it] } ?: return
+    val target = primary.target
+    if (!state.hasCentered) {
+        state.hasCentered = true
+        map.post {
+            map.controller.animateTo(
+                GeoPoint(target.latitude, target.longitude),
+                14.5,
+                600L
+            )
+        }
+    } else if (state.autoFollow && !isBusVisible(map, target)) {
+        map.controller.animateTo(
+            GeoPoint(target.latitude, target.longitude),
+            map.zoomLevelDouble,
+            600L
+        )
+    }
+}
+
+private fun startBusAnimation(
+    map: MapView,
+    overlay: BusOverlayState,
+    start: LatLng,
+    target: LatLng
+) {
+    val marker = overlay.marker
+    val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = MARKER_ANIMATION_MS
+        interpolator = DecelerateInterpolator()
+        addUpdateListener { valueAnimator ->
+            val fraction = valueAnimator.animatedFraction
+            val lat = start.latitude + (target.latitude - start.latitude) * fraction
+            val lon = start.longitude + (target.longitude - start.longitude) * fraction
+            marker.position = GeoPoint(lat, lon)
+            overlay.renderedPosition = LatLng(lat, lon)
+            map.invalidate()
+        }
+        addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (overlay.animator !== animation) return
+                marker.position = GeoPoint(target.latitude, target.longitude)
+                overlay.renderedPosition = target
+                overlay.animator = null
+                map.invalidate()
+            }
+        })
+    }
+    overlay.animator = animator
+    animator.start()
+}
+
+private fun cancelAnimation(overlay: BusOverlayState) {
+    overlay.animator?.removeAllListeners()
+    overlay.animator?.removeAllUpdateListeners()
+    overlay.animator?.cancel()
+    overlay.animator = null
+}
+
+private fun reorderOverlays(map: MapView, state: MapOverlayState) {
+    val desired = ArrayList<Overlay>(state.busOverlays.size + state.stopMarkers.size + 1)
+    state.polyline?.let { desired.add(it) }
+    desired.addAll(state.stopMarkers)
+    state.busOverlays.values.forEach { desired.add(it.marker) }
+
+    if (map.overlays.size == desired.size &&
+        map.overlays.indices.all { map.overlays[it] === desired[it] }
+    ) {
+        return
+    }
+
+    map.overlays.clear()
+    map.overlays.addAll(desired)
+}
+
+private fun isBusVisible(map: MapView, target: LatLng): Boolean {
+    val box = map.boundingBox ?: return true
+    if (box.latNorth <= box.latSouth || box.lonEast <= box.lonWest) return true
+
+    val latMargin = (box.latNorth - box.latSouth) * 0.12
+    val lonMargin = (box.lonEast - box.lonWest) * 0.12
+    return target.latitude in (box.latSouth + latMargin)..(box.latNorth - latMargin) &&
+        target.longitude in (box.lonWest + lonMargin)..(box.lonEast - lonMargin)
+}
+
+private fun distanceMeters(from: LatLng, to: LatLng): Double {
+    val results = FloatArray(1)
+    Location.distanceBetween(
+        from.latitude,
+        from.longitude,
+        to.latitude,
+        to.longitude,
+        results
+    )
+    return results[0].toDouble()
+}
+
+private fun isInBengaluru(position: LatLng): Boolean =
+    position.latitude in 11.0..15.5 && position.longitude in 75.0..80.0
 
 private fun getCachedStopMarkerDrawable(context: Context): Drawable {
     cachedStopDrawable?.let { return it }
@@ -309,3 +566,6 @@ private fun getCachedBusMarkerDrawable(context: Context, heading: Float): Drawab
     busMarkerCache[quantHeading] = drawable
     return drawable
 }
+
+private const val MARKER_ANIMATION_MS = 2_000L
+private const val SNAP_DISTANCE_M = 1_000.0
