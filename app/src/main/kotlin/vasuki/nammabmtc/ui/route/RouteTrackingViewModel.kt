@@ -16,6 +16,10 @@ import vasuki.nammabmtc.data.model.RouteSearchItem
 import vasuki.nammabmtc.data.model.RouteStopDetail
 import vasuki.nammabmtc.data.repository.BmtcRepository
 import vasuki.nammabmtc.data.repository.RecentSearchesRepository
+import vasuki.nammabmtc.data.repository.PresetsRepository
+import vasuki.nammabmtc.data.cache.PresetSnapshotStore
+import vasuki.nammabmtc.data.model.CachedRouteSnapshot
+import vasuki.nammabmtc.data.model.PresetSnapshot
 
 data class RouteTrackingUiState(
     val searchQuery: String = "",
@@ -30,12 +34,16 @@ data class RouteTrackingUiState(
     val selectedBus: ActiveBusItem? = null,
     val focusPosition: LatLng? = null,
     val routeWaypoints: List<LatLng> = emptyList(),
-    val recentSearches: List<String> = emptyList()
+    val recentSearches: List<String> = emptyList(),
+    val isOfflineSnapshot: Boolean = false,
+    val snapshotCapturedAtMillis: Long? = null
 )
 
 class RouteTrackingViewModel @JvmOverloads constructor(
     application: Application,
-    private val repository: BmtcRepository = BmtcRepository()
+    private val repository: BmtcRepository = BmtcRepository(),
+    private val snapshotStore: PresetSnapshotStore = PresetSnapshotStore(application),
+    private val presetsRepository: PresetsRepository = PresetsRepository(application)
 ) : AndroidViewModel(application) {
 
     private val recentRepo = RecentSearchesRepository(application)
@@ -44,10 +52,24 @@ class RouteTrackingViewModel @JvmOverloads constructor(
 
     init {
         loadRecents()
+        viewModelScope.launch {
+            presetsRepository.presets.collect {
+                loadRecents()
+            }
+        }
     }
 
     fun loadRecents() {
-        _uiState.update { it.copy(recentSearches = recentRepo.getRecentRoutes()) }
+        val presetRouteKeys = presetsRepository.presets.value
+            .flatMap { it.routes }
+            .map { it.routeNo.trim().replace("-", "").replace(" ", "").uppercase() }
+            .toSet()
+
+        val filtered = recentRepo.getRecentRoutes().filterNot { routeNo ->
+            val clean = routeNo.trim().replace("-", "").replace(" ", "").uppercase()
+            clean in presetRouteKeys
+        }
+        _uiState.update { it.copy(recentSearches = filtered) }
     }
 
     fun updateSearchQuery(query: String) {
@@ -64,12 +86,31 @@ class RouteTrackingViewModel @JvmOverloads constructor(
             repository.searchRoute(query)
                 .onSuccess { routes ->
                     if (routes.isEmpty()) {
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                errorMessage = "Route \"$query\" not found. Check route number.",
-                                matchedRoutes = emptyList()
-                            )
+                        val cached = snapshotStore.findRouteSnapshotByRouteNo(query)
+                        if (cached != null) {
+                            loadCachedRoute(cached.first, cached.second)
+                        } else {
+                            val matches = snapshotStore.findMatchingRouteSnapshots(query)
+                            if (matches.size == 1) {
+                                loadCachedRoute(matches.first().first, matches.first().second)
+                            } else if (matches.size > 1) {
+                                val items = matches.map { RouteSearchItem(it.second.routeNo, it.second.routeParentId) }
+                                _uiState.update {
+                                    it.copy(
+                                        isLoading = false,
+                                        matchedRoutes = items,
+                                        selectedRoute = null
+                                    )
+                                }
+                            } else {
+                                _uiState.update {
+                                    it.copy(
+                                        isLoading = false,
+                                        errorMessage = "Route \"$query\" not found. Check route number.",
+                                        matchedRoutes = emptyList()
+                                    )
+                                }
+                            }
                         }
                     } else if (routes.size == 1) {
                         val route = routes.first()
@@ -86,21 +127,40 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                     }
                 }
                 .onFailure { error ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = error.apiMessageOr(
-                                "Unable to connect to BMTC route servers. Please retry."
-                            ),
-                            matchedRoutes = emptyList()
-                        )
+                    val cached = snapshotStore.findRouteSnapshotByRouteNo(query)
+                    if (cached != null) {
+                        loadCachedRoute(cached.first, cached.second)
+                    } else {
+                        val matches = snapshotStore.findMatchingRouteSnapshots(query)
+                        if (matches.size == 1) {
+                            loadCachedRoute(matches.first().first, matches.first().second)
+                        } else if (matches.size > 1) {
+                            val items = matches.map { RouteSearchItem(it.second.routeNo, it.second.routeParentId) }
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    matchedRoutes = items,
+                                    selectedRoute = null
+                                )
+                            }
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    errorMessage = error.apiMessageOr(
+                                        "Unable to connect to BMTC route servers. Please retry."
+                                    ),
+                                    matchedRoutes = emptyList()
+                                )
+                            }
+                        }
                     }
                 }
         }
     }
 
     fun selectRoute(route: RouteSearchItem) {
-        val parentId = route.routeParentId ?: return
+        val parentId = route.routeParentId
         val routeNo = route.routeNo.orEmpty()
         if (routeNo.isNotBlank()) {
             recentRepo.addRecentRoute(routeNo)
@@ -115,6 +175,22 @@ class RouteTrackingViewModel @JvmOverloads constructor(
             )
         }
 
+        if (parentId == null) {
+            viewModelScope.launch {
+                val cached = snapshotStore.findRouteSnapshotByRouteNo(routeNo)
+                if (cached != null) {
+                    loadCachedRoute(cached.first, cached.second)
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Route identifier not found."
+                        )
+                    }
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             repository.getRouteDetails(parentId)
                 .onSuccess { response ->
@@ -142,11 +218,17 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                     }
                 }
                 .onFailure { error ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = error.apiMessageOr("Failed to load route details. Please retry.")
-                        )
+                    val cached = snapshotStore.findRouteSnapshot(parentId)
+                        ?: snapshotStore.findRouteSnapshotByRouteNo(routeNo)
+                    if (cached != null) {
+                        loadCachedRoute(cached.first, cached.second)
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                errorMessage = error.apiMessageOr("Failed to load route details. Please retry.")
+                            )
+                        }
                     }
                 }
         }
@@ -202,6 +284,25 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(selectedBus = null) }
     }
 
+    fun loadCachedRoute(presetSnapshot: PresetSnapshot, cachedRoute: CachedRouteSnapshot) {
+        val upBuses = cachedRoute.routeDetails.up?.activeBuses.orEmpty().distinctBy { it.vehicleId ?: it.vehicleNumber }
+        val upStops = cachedRoute.routeDetails.up?.stops.orEmpty()
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                routeDetails = cachedRoute.routeDetails,
+                selectedDirection = 0,
+                activeBuses = upBuses,
+                stops = upStops,
+                routeWaypoints = cachedRoute.waypoints.map { wp -> wp.toLatLng() },
+                isOfflineSnapshot = true,
+                snapshotCapturedAtMillis = presetSnapshot.capturedAtMillis,
+                focusPosition = null,
+                selectedBus = null,
+                errorMessage = null
+            )
+        }
+    }
     fun resetSearch() {
         _uiState.update {
             it.copy(
@@ -213,7 +314,9 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 focusPosition = null,
                 errorMessage = null,
                 routeWaypoints = emptyList(),
-                isLoading = false
+                isLoading = false,
+                isOfflineSnapshot = false,
+                snapshotCapturedAtMillis = null
             )
         }
     }

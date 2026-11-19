@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,6 +36,20 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Divider
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableIntStateOf
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -74,8 +91,12 @@ fun PresetsScreen(
 ) {
     val presets by viewModel.presets.collectAsState()
     val editState by viewModel.editState.collectAsState()
+    val snapshotTimestamps by viewModel.snapshotTimestamps.collectAsState()
+    val isSyncingMap by viewModel.isSyncing.collectAsState()
+    val scheduledPresetIds by viewModel.scheduledPresetIds.collectAsState()
     val scope = rememberCoroutineScope()
     var pillForId by remember { mutableStateOf<String?>(null) }
+    var showScheduleDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(pillForId) {
         if (pillForId != null) {
@@ -94,12 +115,32 @@ fun PresetsScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            ShadcnButton(
-                text = "New Preset",
-                onClick = viewModel::startNewPreset,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                leadingIcon = Icons.Default.Add
-            )
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ShadcnButton(
+                    text = "New Preset",
+                    onClick = viewModel::startNewPreset,
+                    modifier = Modifier.weight(1f),
+                    leadingIcon = Icons.Default.Add
+                )
+                ShadcnButton(
+                    text = "Sync",
+                    onClick = viewModel::syncAllPinnedPresets,
+                    leadingIcon = Icons.Default.Sync
+                )
+                IconButton(
+                    onClick = { showScheduleDialog = true },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Schedule,
+                        contentDescription = "Commute Sync Schedule",
+                        tint = if (viewModel.isScheduleEnabled()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             if (presets.isNotEmpty()) {
                 Spacer(modifier = Modifier.size(6.dp))
                 Text(
@@ -130,8 +171,14 @@ fun PresetsScreen(
                     ),
                     key = { it.id }
                 ) { item ->
+                    val isSyncing = isSyncingMap[item.id] == true
+                    val snapshotTimestamp = snapshotTimestamps[item.id]
                     PresetCard(
                         item = item,
+                        isSyncing = isSyncing,
+                        snapshotTimestamp = snapshotTimestamp,
+                        isScheduled = item.id in scheduledPresetIds,
+                        onDownload = { viewModel.downloadPreset(item) },
                         onApplyJourney = onApplyJourney,
                         onApplyRoute = onApplyRoute,
                         onApplyVehicle = onApplyVehicle,
@@ -171,11 +218,228 @@ fun PresetsScreen(
             onDismiss = viewModel::dismissEdit
         )
     }
+    if (showScheduleDialog) {
+        var scheduleEnabled by remember { mutableStateOf(viewModel.isScheduleEnabled()) }
+        var selectedHour by remember { mutableIntStateOf(viewModel.getScheduledHour()) }
+        var selectedMinute by remember { mutableIntStateOf(viewModel.getScheduledMinute()) }
+        var selectedPresetIds by remember { mutableStateOf(viewModel.getScheduledPresetIds()) }
+
+        val isPm = selectedHour >= 12
+        val hour12 = when (val h = selectedHour % 12) {
+            0 -> 12
+            else -> h
+        }
+        val formattedTime = String.format(Locale.US, "%02d:%02d %s", hour12, selectedMinute, if (isPm) "PM" else "AM")
+
+        AlertDialog(
+            onDismissRequest = { showScheduleDialog = false },
+            title = { Text("Daily Commute Sync") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Automatically pre-download selected preset data before peak hours when the BMTC API is running normally.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Scheduled Prefetch",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Switch(
+                            checked = scheduleEnabled,
+                            onCheckedChange = { scheduleEnabled = it }
+                        )
+                    }
+                    if (scheduleEnabled) {
+                        Divider()
+                        Text(
+                            text = "Prefetch Time: $formattedTime",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "Hour:", style = MaterialTheme.typography.bodyMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        selectedHour = (selectedHour - 1 + 24) % 24
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.Remove, contentDescription = "Minus hour")
+                                }
+                                Text(
+                                    text = String.format(Locale.US, "%02d", hour12),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        selectedHour = (selectedHour + 1) % 24
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = "Add hour")
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "Minute:", style = MaterialTheme.typography.bodyMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        selectedMinute = (selectedMinute - 5 + 60) % 60
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.Remove, contentDescription = "Minus minute")
+                                }
+                                Text(
+                                    text = String.format(Locale.US, "%02d", selectedMinute),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        selectedMinute = (selectedMinute + 5) % 60
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = "Add minute")
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "Period:", style = MaterialTheme.typography.bodyMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ShadcnButton(
+                                    text = "AM",
+                                    onClick = {
+                                        if (selectedHour >= 12) selectedHour -= 12
+                                    }
+                                )
+                                ShadcnButton(
+                                    text = "PM",
+                                    onClick = {
+                                        if (selectedHour < 12) selectedHour += 12
+                                    }
+                                )
+                            }
+                        }
+                        Divider()
+                        Text(
+                            text = "Select Presets to Download",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (presets.isEmpty()) {
+                            Text(
+                                text = "No presets available yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 180.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                presets.forEach { p ->
+                                    val isChecked = p.id in selectedPresetIds
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable {
+                                                selectedPresetIds = if (isChecked) {
+                                                    selectedPresetIds - p.id
+                                                } else {
+                                                    selectedPresetIds + p.id
+                                                }
+                                            }
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = isChecked,
+                                            onCheckedChange = { checked ->
+                                                selectedPresetIds = if (checked) {
+                                                    selectedPresetIds + p.id
+                                                } else {
+                                                    selectedPresetIds - p.id
+                                                }
+                                            }
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Column {
+                                            Text(
+                                                text = p.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = summaryLabel(p),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.setSchedule(scheduleEnabled, selectedHour, selectedMinute, selectedPresetIds)
+                        showScheduleDialog = false
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showScheduleDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun PresetCard(
     item: PresetItem,
+    isSyncing: Boolean,
+    snapshotTimestamp: Long?,
+    isScheduled: Boolean,
+    onDownload: () -> Unit,
     onApplyJourney: (String, String) -> Unit,
     onApplyRoute: (PresetRoute) -> Unit,
     onApplyVehicle: (String) -> Unit,
@@ -226,6 +490,23 @@ private fun PresetCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (snapshotTimestamp != null) {
+                        val timeStr = SimpleDateFormat("hh:mm a", Locale.US).format(Date(snapshotTimestamp))
+                        Text(
+                            text = "Offline snapshot: $timeStr",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (isScheduled) {
+                        Text(
+                            text = "Daily prefetch enabled",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
                 if (isCollapsible) {
                     IconButton(onClick = onToggleCollapse, modifier = Modifier.size(32.dp)) {
@@ -246,6 +527,23 @@ private fun PresetCard(
                             .padding(end = 6.dp)
                             .size(16.dp)
                     )
+                }
+                if (isSyncing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp)
+                            .size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.CloudDownload,
+                            contentDescription = "Download snapshot",
+                            tint = if (snapshotTimestamp != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
                 IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
                     Icon(

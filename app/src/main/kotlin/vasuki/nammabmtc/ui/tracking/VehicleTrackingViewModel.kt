@@ -24,6 +24,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import vasuki.nammabmtc.data.api.apiMessageOr
+import vasuki.nammabmtc.data.cache.PresetSnapshotStore
+import vasuki.nammabmtc.data.model.CachedVehicleSnapshot
+import vasuki.nammabmtc.data.model.PresetSnapshot
+import vasuki.nammabmtc.domain.DeadReckoningEngine
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import vasuki.nammabmtc.data.cache.VehicleFleetCache
 import vasuki.nammabmtc.data.model.LiveLocationItem
 import vasuki.nammabmtc.data.model.RouteStopItem
@@ -31,6 +38,7 @@ import vasuki.nammabmtc.data.model.VehicleItem
 import vasuki.nammabmtc.data.model.VehicleTripDetailsResponse
 import vasuki.nammabmtc.data.repository.BmtcRepository
 import vasuki.nammabmtc.data.repository.RecentSearchesRepository
+import vasuki.nammabmtc.data.repository.PresetsRepository
 import java.util.concurrent.TimeoutException
 import kotlin.random.Random
 
@@ -48,7 +56,9 @@ data class VehicleTrackingUiState(
     val recentSearches: List<String> = emptyList(),
     val refreshError: String? = null,
     val lastCheckedAtMillis: Long? = null,
-    val lastDataChangeAtMillis: Long? = null
+    val lastDataChangeAtMillis: Long? = null,
+    val isSimulated: Boolean = false,
+    val snapshotTimeMillis: Long? = null
 )
 
 private data class TrackRequest(
@@ -59,7 +69,9 @@ private data class TrackRequest(
 @OptIn(ExperimentalCoroutinesApi::class)
 class VehicleTrackingViewModel @JvmOverloads constructor(
     application: Application,
-    private val repository: BmtcRepository = BmtcRepository()
+    private val repository: BmtcRepository = BmtcRepository(),
+    private val snapshotStore: PresetSnapshotStore = PresetSnapshotStore(application),
+    private val presetsRepository: PresetsRepository = PresetsRepository(application)
 ) : AndroidViewModel(application) {
 
     private val recentRepo = RecentSearchesRepository(application)
@@ -74,10 +86,16 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
     private var searchJob: Job? = null
     private var searchGeneration = 0
     private var lastFeedKey: String? = null
+    private var simulationJob: Job? = null
 
     init {
         loadRecents()
         viewModelScope.launch { VehicleFleetCache.prefetch() }
+        viewModelScope.launch {
+            presetsRepository.presets.collect {
+                loadRecents()
+            }
+        }
         viewModelScope.launch {
             combine(trackingEnabled, trackingRequest) { enabled, request ->
                 request.takeIf { enabled }
@@ -95,7 +113,16 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
     }
 
     fun loadRecents() {
-        _uiState.update { it.copy(recentSearches = recentRepo.getRecentVehicles()) }
+        val presetVehicleKeys = presetsRepository.presets.value
+            .flatMap { it.vehicles }
+            .map { it.trim().replace("-", "").replace(" ", "").uppercase() }
+            .toSet()
+
+        val filtered = recentRepo.getRecentVehicles().filterNot { regNo ->
+            val clean = regNo.trim().replace("-", "").replace(" ", "").uppercase()
+            clean in presetVehicleKeys
+        }
+        _uiState.update { it.copy(recentSearches = filtered) }
     }
 
     fun updateSearchQuery(query: String) {
@@ -163,15 +190,20 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                 }
                 .onFailure { error ->
                     if (generation != searchGeneration) return@onFailure
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = error.apiMessageOr(
-                                "Unable to connect to BMTC tracking servers. Please retry."
-                            ),
-                            searchFailed = true,
-                            searchResults = emptyList()
-                        )
+                    val cached = snapshotStore.findVehicleSnapshot(query)
+                    if (cached != null) {
+                        startSimulation(cached.first, cached.second)
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                errorMessage = error.apiMessageOr(
+                                    "Unable to connect to BMTC tracking servers. Please retry."
+                               ),
+                                searchFailed = true,
+                                searchResults = emptyList()
+                            )
+                        }
                     }
                 }
         }
@@ -231,6 +263,8 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
     }
 
     private fun clearTrackingState() {
+        simulationJob?.cancel()
+        simulationJob = null
         searchJob?.cancel()
         searchJob = null
         searchGeneration++
@@ -249,7 +283,9 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                 refreshError = null,
                 lastCheckedAtMillis = null,
                 lastDataChangeAtMillis = null,
-                isLoading = false
+                isLoading = false,
+                isSimulated = false,
+                snapshotTimeMillis = null
             )
         }
     }
@@ -336,6 +372,12 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                     }
                 }
                 .onFailure { error ->
+                    val regNo = _uiState.value.selectedVehicle?.vehicleRegNo.orEmpty()
+                    val cached = if (regNo.isNotBlank()) snapshotStore.findVehicleSnapshot(regNo) else null
+                    if (cached != null && !_uiState.value.isSimulated && _uiState.value.liveLocation == null) {
+                        startSimulation(cached.first, cached.second)
+                        return@flow
+                    }
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -382,6 +424,75 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                 }
         }
     }
+    fun startSimulation(presetSnapshot: PresetSnapshot, vehicleSnapshot: CachedVehicleSnapshot) {
+        simulationJob?.cancel()
+        val vehicle = VehicleItem(
+            vehicleId = vehicleSnapshot.vehicleId,
+            vehicleRegNo = vehicleSnapshot.regNo
+        )
+        val stops = vehicleSnapshot.tripDetails.routeDetails.orEmpty()
+        val waypoints = vehicleSnapshot.waypoints.map { it.toLatLng() }
+
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                errorMessage = null,
+                searchFailed = false,
+                selectedVehicle = vehicle,
+                routeStops = stops,
+                routeWaypoints = waypoints,
+                isSimulated = true,
+                snapshotTimeMillis = presetSnapshot.capturedAtMillis
+            )
+        }
+
+        simulationJob = viewModelScope.launch {
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                val result = DeadReckoningEngine.calculate(
+                    stops = stops,
+                    waypoints = waypoints,
+                    snapshotTimeMillis = presetSnapshot.capturedAtMillis,
+                    currentTimeMillis = now,
+                    lastKnownPosition = _uiState.value.liveLocation?.let {
+                        if (it.latitude != null && it.longitude != null) LatLng(it.latitude, it.longitude) else null
+                    },
+                    lastKnownHeading = _uiState.value.liveLocation?.heading
+                )
+
+                if (result != null) {
+                    val simTimeStr = SimpleDateFormat("hh:mm a", Locale.US).format(Date(presetSnapshot.capturedAtMillis))
+                    val simLive = LiveLocationItem(
+                        latitude = result.position.latitude,
+                        longitude = result.position.longitude,
+                        heading = result.heading,
+                        nextStop = result.nextStopName,
+                        previousStop = result.previousStopName,
+                        vehicleId = vehicleSnapshot.vehicleId,
+                        vehicleNumber = vehicleSnapshot.regNo,
+                        lastRefreshOn = "Simulated ($simTimeStr)",
+                        tripStatus = if (result.isCompleted) 1.0 else 0.0,
+                        lastReceivedDateTimeFlag = 0
+                    )
+                    _uiState.update {
+                        it.copy(
+                            liveLocation = simLive,
+                            focusPosition = result.position,
+                            lastCheckedAtMillis = now
+                        )
+                    }
+                }
+                delay(1000L)
+            }
+        }
+    }
+
+    fun retryLive() {
+        simulationJob?.cancel()
+        simulationJob = null
+        _uiState.update { it.copy(isSimulated = false, snapshotTimeMillis = null) }
+        _uiState.value.selectedVehicle?.let { trackVehicle(it) }
+    }
 
     private fun errorBackoffMs(streak: Int): Long {
         val base = when {
@@ -400,7 +511,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
         const val MAX_POLL_INTERVAL_MS = 60_000L
         const val OFFLINE_POLL_INTERVAL_MS = 60_000L
         const val MIN_POLL_GAP_MS = 2_000L
-        const val REQUEST_TIMEOUT_MS = 25_000L
+        const val REQUEST_TIMEOUT_MS = 10_000L
         const val ERROR_BACKOFF_FIRST_MS = 15_000L
         const val ERROR_BACKOFF_SECOND_MS = 30_000L
         const val ERROR_BACKOFF_MAX_MS = 60_000L

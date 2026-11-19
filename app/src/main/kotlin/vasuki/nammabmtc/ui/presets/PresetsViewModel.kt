@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import vasuki.nammabmtc.data.cache.PresetSnapshotStore
+import vasuki.nammabmtc.data.sync.PresetSyncManager
 import vasuki.nammabmtc.data.model.PresetItem
 import vasuki.nammabmtc.data.model.PresetRoute
 import vasuki.nammabmtc.data.model.RouteSearchItem
@@ -35,8 +37,50 @@ data class PresetEditUiState(
 
 class PresetsViewModel(
     private val presetsRepository: PresetsRepository,
-    private val repository: BmtcRepository = BmtcRepository()
+    private val repository: BmtcRepository = BmtcRepository(),
+    private val snapshotStore: PresetSnapshotStore? = null,
+    private val syncManager: PresetSyncManager? = null
 ) : ViewModel() {
+
+    val snapshotTimestamps: StateFlow<Map<String, Long>> =
+        snapshotStore?.snapshotTimestamps ?: MutableStateFlow(emptyMap())
+
+    val isSyncing: StateFlow<Map<String, Boolean>> =
+        syncManager?.isSyncing ?: MutableStateFlow(emptyMap())
+
+    val scheduledPresetIds: StateFlow<Set<String>> =
+        syncManager?.scheduledPresetIds ?: MutableStateFlow(emptySet())
+    fun downloadPreset(preset: PresetItem) {
+        viewModelScope.launch {
+            syncManager?.downloadPreset(preset)
+        }
+    }
+
+    fun syncAllPinnedPresets() {
+        viewModelScope.launch {
+            syncManager?.syncPinnedPresets()
+        }
+    }
+
+    fun isScheduleEnabled(): Boolean = syncManager?.isScheduleEnabled() ?: false
+
+    fun getScheduledHour(): Int = syncManager?.getScheduledHour() ?: 8
+
+    fun getScheduledMinute(): Int = syncManager?.getScheduledMinute() ?: 30
+
+    fun getScheduledPresetIds(): Set<String> = syncManager?.getScheduledPresetIds() ?: emptySet()
+
+    fun isPresetScheduled(presetId: String): Boolean = syncManager?.isPresetScheduled(presetId) ?: false
+
+    fun setSchedule(enabled: Boolean, hour: Int, minute: Int, presetIds: Set<String>? = null) {
+        syncManager?.setSchedule(enabled, hour, minute, presetIds)
+    }
+
+    fun toggleScheduledPreset(presetId: String) {
+        val current = syncManager?.getScheduledPresetIds().orEmpty()
+        val updated = if (presetId in current) current - presetId else current + presetId
+        syncManager?.setScheduledPresetIds(updated)
+    }
 
     val presets: StateFlow<List<PresetItem>> = presetsRepository.presets
 

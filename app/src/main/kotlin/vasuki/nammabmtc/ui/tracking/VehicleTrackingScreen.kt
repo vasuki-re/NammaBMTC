@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SensorsOff
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Divider
 import androidx.compose.material3.FloatingActionButton
@@ -38,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -58,6 +61,7 @@ import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.delay
 import vasuki.nammabmtc.ui.components.ShadcnBadge
 import vasuki.nammabmtc.ui.components.ShadcnButton
+import vasuki.nammabmtc.ui.components.ShadcnButtonVariant
 import vasuki.nammabmtc.ui.components.ShadcnCard
 import vasuki.nammabmtc.ui.components.ShadcnEmptyState
 import vasuki.nammabmtc.ui.components.ShadcnInput
@@ -158,7 +162,7 @@ fun VehicleTrackingScreen(
             }
 
             when {
-                state.isLoading -> {
+                state.isLoading && state.selectedVehicle == null -> {
                     ShadcnLoading(
                         text = "Locating bus...",
                         modifier = Modifier.weight(1f)
@@ -304,10 +308,63 @@ fun VehicleTrackingScreen(
                                         contentColor = MaterialTheme.colorScheme.onPrimary
                                     )
                                 }
-                                LiveStatusBadge(
-                                    isTrackerOff = live.lastReceivedDateTimeFlag == 1,
-                                    lastDataChangeAtMillis = state.lastDataChangeAtMillis
-                                )
+                                if (state.isSimulated) {
+                                    ShadcnBadge(
+                                        text = "ESTIMATED",
+                                        backgroundColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                } else {
+                                    LiveStatusBadge(
+                                        isTrackerOff = live.lastReceivedDateTimeFlag == 1,
+                                        lastDataChangeAtMillis = state.lastDataChangeAtMillis
+                                    )
+                                }
+                            }
+                        }
+                        if (state.isSimulated) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SensorsOff,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Column {
+                                            Text(
+                                                text = "Estimated Position (API Offline)",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                                            )
+                                            Text(
+                                                text = "Simulated along route based on ETA",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
+                                            )
+                                        }
+                                    }
+                                    ShadcnButton(
+                                        text = "Retry Live",
+                                        onClick = viewModel::retryLive,
+                                        variant = ShadcnButtonVariant.OUTLINE
+                                    )
+                                }
                             }
                         }
 
@@ -373,8 +430,8 @@ fun VehicleTrackingScreen(
                             MapMarkerData(
                                 id = live.vehicleId?.toString() ?: "bus",
                                 position = busPos,
-                                title = live.vehicleNumber ?: "BMTC Bus",
-                                snippet = "Route: ${live.routeNo.orEmpty()} | Next: ${live.nextStop.orEmpty()}",
+                                title = (live.vehicleNumber ?: "BMTC Bus") + if (state.isSimulated) " (Estimated)" else "",
+                                snippet = if (state.isSimulated) "Status: Simulated ETA | Next: ${live.nextStop.orEmpty()}" else "Route: ${live.routeNo.orEmpty()} | Next: ${live.nextStop.orEmpty()}",
                                 heading = live.heading ?: 0f,
                                 isBus = true
                             )

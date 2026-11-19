@@ -237,12 +237,20 @@ fun RouteTrackingScreen(
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    ShadcnBadge(
-                                        text = "${state.activeBuses.size} LIVE",
-                                        backgroundColor = Green100,
-                                        contentColor = Green600,
-                                        borderColor = Green600
-                                    )
+                                    if (state.isOfflineSnapshot) {
+                                        ShadcnBadge(
+                                            text = "OFFLINE",
+                                            backgroundColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                    } else {
+                                        ShadcnBadge(
+                                            text = "${state.activeBuses.size} LIVE",
+                                            backgroundColor = Green100,
+                                            contentColor = Green600,
+                                            borderColor = Green600
+                                        )
+                                    }
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
@@ -251,6 +259,14 @@ fun RouteTrackingScreen(
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (state.isOfflineSnapshot) {
+                                    Text(
+                                        text = "Saved snapshot (Live API offline)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
 

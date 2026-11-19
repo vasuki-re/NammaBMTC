@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import vasuki.nammabmtc.data.model.RouteSearchItem
 import vasuki.nammabmtc.data.repository.PresetsRepository
 import vasuki.nammabmtc.data.repository.ThemePreferencesRepository
+import vasuki.nammabmtc.data.cache.PresetSnapshotStore
+import vasuki.nammabmtc.data.sync.PresetSyncManager
 import vasuki.nammabmtc.ui.planner.JourneyPlannerScreen
 import vasuki.nammabmtc.ui.planner.JourneyPlannerViewModel
 import vasuki.nammabmtc.ui.presets.PresetsScreen
@@ -69,12 +71,13 @@ class MainActivity : ComponentActivity() {
 
     private val themePrefsRepository by lazy { ThemePreferencesRepository(applicationContext) }
     private val presetsRepository by lazy { PresetsRepository(applicationContext) }
-
+    private val snapshotStore by lazy { PresetSnapshotStore(applicationContext) }
+    private val syncManager by lazy { PresetSyncManager(applicationContext, snapshotStore, presetsRepository) }
     private val vehicleViewModel: VehicleTrackingViewModel by viewModels {
         object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 @Suppress("UNCHECKED_CAST")
-                return VehicleTrackingViewModel(application) as T
+                return VehicleTrackingViewModel(application, snapshotStore = snapshotStore, presetsRepository = presetsRepository) as T
             }
         }
     }
@@ -82,7 +85,7 @@ class MainActivity : ComponentActivity() {
         object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 @Suppress("UNCHECKED_CAST")
-                return RouteTrackingViewModel(application) as T
+                return RouteTrackingViewModel(application, snapshotStore = snapshotStore, presetsRepository = presetsRepository) as T
             }
         }
     }
@@ -90,7 +93,7 @@ class MainActivity : ComponentActivity() {
         object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 @Suppress("UNCHECKED_CAST")
-                return JourneyPlannerViewModel(application) as T
+                return JourneyPlannerViewModel(application, presetsRepository = presetsRepository) as T
             }
         }
     }
@@ -98,7 +101,11 @@ class MainActivity : ComponentActivity() {
         object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 @Suppress("UNCHECKED_CAST")
-                return PresetsViewModel(presetsRepository) as T
+                return PresetsViewModel(
+                    presetsRepository = presetsRepository,
+                    snapshotStore = snapshotStore,
+                    syncManager = syncManager
+                ) as T
             }
         }
     }

@@ -17,6 +17,7 @@ import vasuki.nammabmtc.data.model.RouteLegItem
 import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.data.repository.BmtcRepository
 import vasuki.nammabmtc.data.repository.RecentSearchesRepository
+import vasuki.nammabmtc.data.repository.PresetsRepository
 
 data class JourneyPlannerUiState(
     val originQuery: String = "",
@@ -35,7 +36,8 @@ data class JourneyPlannerUiState(
 
 class JourneyPlannerViewModel @JvmOverloads constructor(
     application: Application,
-    private val repository: BmtcRepository = BmtcRepository()
+    private val repository: BmtcRepository = BmtcRepository(),
+    private val presetsRepository: PresetsRepository = PresetsRepository(application)
 ) : AndroidViewModel(application) {
 
     private val recentRepo = RecentSearchesRepository(application)
@@ -47,10 +49,28 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
 
     init {
         loadRecents()
+        viewModelScope.launch {
+            presetsRepository.presets.collect {
+                loadRecents()
+            }
+        }
     }
 
     fun loadRecents() {
-        _uiState.update { it.copy(recentSearches = recentRepo.getRecentJourneys()) }
+        val presetJourneys = presetsRepository.presets.value
+            .mapNotNull { preset ->
+                val o = preset.originName?.trim()?.lowercase()
+                val d = preset.destinationName?.trim()?.lowercase()
+                if (!o.isNullOrEmpty() && !d.isNullOrEmpty()) Pair(o, d) else null
+            }
+            .toSet()
+
+        val filtered = recentRepo.getRecentJourneys().filterNot { (orig, dest) ->
+            val o = orig.trim().lowercase()
+            val d = dest.trim().lowercase()
+            Pair(o, d) in presetJourneys
+        }
+        _uiState.update { it.copy(recentSearches = filtered) }
     }
 
     fun updateOriginQuery(query: String) {
