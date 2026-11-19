@@ -1,9 +1,11 @@
 package vasuki.nammabmtc.data.sync
 
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,7 +65,10 @@ class PresetSyncManager(
 
             val routes = mutableListOf<CachedRouteSnapshot>()
             for (route in preset.routes) {
-                val parentId = route.routeParentId ?: resolveRouteParentId(route.routeNo)
+                var parentId = route.routeParentId
+                if (parentId == null) {
+                    parentId = resolveRouteParentId(route.routeNo)
+                }
                 if (parentId != null) {
                     val detailsResult = bmtcRepository.getRouteDetails(parentId)
                     detailsResult.onSuccess { details ->
@@ -80,6 +85,48 @@ class PresetSyncManager(
                                 waypoints = waypoints.map { CachedLatLng.from(it) }
                             )
                         )
+                    }
+                }
+            }
+
+            // Fallback: If no routes could be fetched via route search, try to extract any matching vehicle route
+            if (routes.isEmpty() && preset.routes.isNotEmpty() && vehicles.isNotEmpty()) {
+                for (route in preset.routes) {
+                    val rNorm = route.routeNo.uppercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
+                    for (v in vehicles) {
+                        val tripRoutes = v.tripDetails.routeDetails.orEmpty()
+                        val firstStop = tripRoutes.firstOrNull()
+                        val stopRNorm = firstStop?.routeNo?.uppercase(java.util.Locale.ROOT)?.filter { it.isLetterOrDigit() }.orEmpty()
+                        if (stopRNorm == rNorm || stopRNorm.contains(rNorm) || rNorm.contains(stopRNorm)) {
+                            val stops = tripRoutes.map { stop ->
+                                vasuki.nammabmtc.data.model.RouteStopDetail(
+                                    routeId = stop.routeId,
+                                    stationId = stop.stationId,
+                                    stationName = stop.stationName,
+                                    from = stop.sourceStation,
+                                    to = stop.destinationStation,
+                                    routeNo = stop.routeNo,
+                                    centerLat = stop.latitude,
+                                    centerLong = stop.longitude
+                                )
+                            }
+                            val details = vasuki.nammabmtc.data.model.RouteDetailsResponse(
+                                up = vasuki.nammabmtc.data.model.RouteDirectionData(stops = stops, activeBuses = emptyList()),
+                                down = vasuki.nammabmtc.data.model.RouteDirectionData(stops = stops.reversed(), activeBuses = emptyList()),
+                                message = "Extracted from vehicle trip details",
+                                isSuccess = true,
+                                responseCode = 200
+                            )
+                            routes.add(
+                                CachedRouteSnapshot(
+                                    routeNo = route.routeNo,
+                                    routeParentId = firstStop?.routeId ?: 0,
+                                    routeDetails = details,
+                                    waypoints = v.waypoints
+                                )
+                            )
+                            break
+                        }
                     }
                 }
             }
@@ -170,6 +217,43 @@ class PresetSyncManager(
         }
     }
 
+    fun getNextRunDelayMillis(): Long? {
+        if (!isScheduleEnabled()) return null
+        val hour = getScheduledHour()
+        val minute = getScheduledMinute()
+        val now = Calendar.getInstance()
+        val target = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= now.timeInMillis) {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+        return (target.timeInMillis - now.timeInMillis).coerceAtLeast(0L)
+    }
+
+    fun scheduleNextDailyRun() {
+        if (!isScheduleEnabled()) return
+        val delayMillis = getNextRunDelayMillis() ?: return
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        val workRequest = OneTimeWorkRequestBuilder<PresetSyncWorker>()
+            .setInitialDelay(delayMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .setConstraints(constraints)
+            .addTag(PresetSyncWorker.TAG)
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            PresetSyncWorker.WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            workRequest
+        )
+    }
+
     fun setSchedule(enabled: Boolean, hour: Int = 8, minute: Int = 30, presetIds: Set<String>? = null) {
         val editor = prefs.edit()
             .putBoolean(KEY_SCHEDULE_ENABLED, enabled)
@@ -181,42 +265,32 @@ class PresetSyncManager(
         }
         editor.apply()
 
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val intent = Intent(context, PresetSyncReceiver::class.java)
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            ALARM_REQUEST_CODE,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
+        val workManager = WorkManager.getInstance(context)
         if (!enabled) {
-            alarmManager.cancel(pendingIntent)
+            workManager.cancelUniqueWork(PresetSyncWorker.WORK_NAME)
             return
         }
 
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= System.currentTimeMillis()) {
-                add(Calendar.DAY_OF_YEAR, 1)
-            }
-        }
-
-        alarmManager.setInexactRepeating(
-            AlarmManager.RTC_WAKEUP,
-            cal.timeInMillis,
-            AlarmManager.INTERVAL_DAY,
-            pendingIntent
-        )
+        scheduleNextDailyRun()
     }
+
+    fun triggerImmediateSync() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        val workRequest = OneTimeWorkRequestBuilder<PresetSyncWorker>()
+            .setConstraints(constraints)
+            .addTag(PresetSyncWorker.TAG)
+            .build()
+
+        WorkManager.getInstance(context).enqueue(workRequest)
+    }
+
     companion object {
         private const val KEY_SCHEDULED_PRESET_IDS = "scheduled_preset_ids"
         private const val KEY_SCHEDULE_ENABLED = "schedule_enabled"
         private const val KEY_SCHEDULE_HOUR = "schedule_hour"
         private const val KEY_SCHEDULE_MINUTE = "schedule_minute"
-        private const val ALARM_REQUEST_CODE = 4421
     }
 }

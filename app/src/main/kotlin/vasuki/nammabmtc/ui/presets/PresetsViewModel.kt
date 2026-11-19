@@ -75,6 +75,11 @@ class PresetsViewModel(
     fun setSchedule(enabled: Boolean, hour: Int, minute: Int, presetIds: Set<String>? = null) {
         syncManager?.setSchedule(enabled, hour, minute, presetIds)
     }
+    fun getNextRunDelayMillis(): Long? = syncManager?.getNextRunDelayMillis()
+
+    fun triggerImmediateSync() {
+        syncManager?.triggerImmediateSync()
+    }
 
     fun toggleScheduledPreset(presetId: String) {
         val current = syncManager?.getScheduledPresetIds().orEmpty()

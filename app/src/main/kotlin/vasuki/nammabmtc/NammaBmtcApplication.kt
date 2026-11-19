@@ -14,9 +14,13 @@ class NammaBmtcApplication : Application() {
         super.onCreate()
         ApiClient.init(this)
         VehicleFleetCache.init(this)
+        val syncManager = PresetSyncManager(this)
+        if (syncManager.isScheduleEnabled()) {
+            syncManager.scheduleNextDailyRun()
+        }
         CoroutineScope(Dispatchers.IO).launch {
             runCatching {
-                PresetSyncManager(this@NammaBmtcApplication).syncPinnedPresets()
+                syncManager.syncPinnedPresets()
             }
         }
     }

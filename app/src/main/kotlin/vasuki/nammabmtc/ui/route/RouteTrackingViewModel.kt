@@ -1,6 +1,9 @@
 package vasuki.nammabmtc.ui.route
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.android.gms.maps.model.LatLng
@@ -83,6 +86,23 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(searchQuery = query, isLoading = true, errorMessage = null) }
 
         viewModelScope.launch {
+            if (!isNetworkAvailable()) {
+                val cached = snapshotStore.findRouteSnapshotByRouteNo(query)
+                    ?: snapshotStore.findMatchingRouteSnapshots(query).firstOrNull()
+                if (cached != null) {
+                    loadCachedRoute(cached.first, cached.second)
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "You are offline and no snapshot exists for route \"$query\".",
+                            matchedRoutes = emptyList()
+                        )
+                    }
+                }
+                return@launch
+            }
+
             repository.searchRoute(query)
                 .onSuccess { routes ->
                     if (routes.isEmpty()) {
@@ -128,31 +148,18 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 }
                 .onFailure { error ->
                     val cached = snapshotStore.findRouteSnapshotByRouteNo(query)
+                        ?: snapshotStore.findMatchingRouteSnapshots(query).firstOrNull()
                     if (cached != null) {
                         loadCachedRoute(cached.first, cached.second)
                     } else {
-                        val matches = snapshotStore.findMatchingRouteSnapshots(query)
-                        if (matches.size == 1) {
-                            loadCachedRoute(matches.first().first, matches.first().second)
-                        } else if (matches.size > 1) {
-                            val items = matches.map { RouteSearchItem(it.second.routeNo, it.second.routeParentId) }
-                            _uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    matchedRoutes = items,
-                                    selectedRoute = null
-                                )
-                            }
-                        } else {
-                            _uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    errorMessage = error.apiMessageOr(
-                                        "Unable to connect to BMTC route servers. Please retry."
-                                    ),
-                                    matchedRoutes = emptyList()
-                                )
-                            }
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                errorMessage = error.apiMessageOr(
+                                    "Unable to connect to BMTC route servers. Please retry."
+                                ),
+                                matchedRoutes = emptyList()
+                            )
                         }
                     }
                 }
@@ -175,9 +182,27 @@ class RouteTrackingViewModel @JvmOverloads constructor(
             )
         }
 
-        if (parentId == null) {
-            viewModelScope.launch {
+        viewModelScope.launch {
+            if (!isNetworkAvailable()) {
+                val cached = (parentId?.let { snapshotStore.findRouteSnapshot(it) })
+                    ?: snapshotStore.findRouteSnapshotByRouteNo(routeNo)
+                    ?: snapshotStore.findMatchingRouteSnapshots(routeNo).firstOrNull()
+                if (cached != null) {
+                    loadCachedRoute(cached.first, cached.second)
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "You are offline and no snapshot exists for route \"$routeNo\"."
+                        )
+                    }
+                }
+                return@launch
+            }
+
+            if (parentId == null) {
                 val cached = snapshotStore.findRouteSnapshotByRouteNo(routeNo)
+                    ?: snapshotStore.findMatchingRouteSnapshots(routeNo).firstOrNull()
                 if (cached != null) {
                     loadCachedRoute(cached.first, cached.second)
                 } else {
@@ -188,10 +213,9 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                         )
                     }
                 }
+                return@launch
             }
-            return
-        }
-        viewModelScope.launch {
+
             repository.getRouteDetails(parentId)
                 .onSuccess { response ->
                     val upBuses = response.up?.activeBuses.orEmpty().distinctBy { it.vehicleId ?: it.vehicleNumber }
@@ -220,6 +244,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 .onFailure { error ->
                     val cached = snapshotStore.findRouteSnapshot(parentId)
                         ?: snapshotStore.findRouteSnapshotByRouteNo(routeNo)
+                        ?: snapshotStore.findMatchingRouteSnapshots(routeNo).firstOrNull()
                     if (cached != null) {
                         loadCachedRoute(cached.first, cached.second)
                     } else {
@@ -319,5 +344,12 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 snapshotCapturedAtMillis = null
             )
         }
+    }
+
+    private fun isNetworkAvailable(): Boolean {
+        val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val net = cm.activeNetwork ?: return false
+        val act = cm.getNetworkCapabilities(net) ?: return false
+        return act.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 }

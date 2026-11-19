@@ -63,5 +63,6 @@ dependencies {
     implementation(libs.maps.compose)
     implementation(libs.play.services.maps)
     implementation(libs.osmdroid.android)
+    implementation(libs.androidx.work.runtime.ktx)
     debugImplementation(libs.androidx.ui.test.manifest)
 }

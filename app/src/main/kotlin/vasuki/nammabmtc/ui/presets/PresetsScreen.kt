@@ -74,9 +74,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import vasuki.nammabmtc.data.model.PresetItem
 import vasuki.nammabmtc.data.model.PresetRoute
 import vasuki.nammabmtc.ui.components.ShadcnButton
+import vasuki.nammabmtc.ui.components.ShadcnButtonVariant
 import vasuki.nammabmtc.ui.components.ShadcnCard
 import vasuki.nammabmtc.ui.components.ShadcnEmptyState
 
@@ -410,6 +412,16 @@ fun PresetsScreen(
                                     }
                                 }
                             }
+                        }
+                        val nextDelayMillis = viewModel.getNextRunDelayMillis()
+                        if (nextDelayMillis != null) {
+                            val hours = nextDelayMillis / (1000 * 60 * 60)
+                            val minutes = (nextDelayMillis / (1000 * 60)) % 60
+                            Text(
+                                text = "Next scheduled run in ${hours}h ${minutes}m",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

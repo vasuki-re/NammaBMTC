@@ -36,7 +36,18 @@ class PresetSnapshotStore(context: Context) {
         for (file in files) {
             if (file.isFile && file.name.endsWith(".json")) {
                 val id = file.name.removeSuffix(".json")
-                map[id] = file.lastModified()
+                runCatching {
+                    val json = file.readText()
+                    val parsed = gson.fromJson(json, PresetSnapshot::class.java)
+                    if (parsed != null) {
+                        memoryCache[id] = parsed
+                        map[id] = parsed.capturedAtMillis
+                    } else {
+                        map[id] = file.lastModified()
+                    }
+                }.onFailure {
+                    map[id] = file.lastModified()
+                }
             }
         }
         _snapshotTimestamps.value = map
@@ -44,9 +55,16 @@ class PresetSnapshotStore(context: Context) {
 
     suspend fun saveSnapshot(snapshot: PresetSnapshot) = withContext(Dispatchers.IO) {
         memoryCache[snapshot.presetId] = snapshot
-        val file = File(directory, "${snapshot.presetId}.json")
+        val targetFile = File(directory, "${snapshot.presetId}.json")
+        val tempFile = File(directory, "${snapshot.presetId}.tmp")
         val json = gson.toJson(snapshot)
-        file.writeText(json)
+        tempFile.writeText(json)
+        if (tempFile.renameTo(targetFile) || (targetFile.delete() && tempFile.renameTo(targetFile))) {
+            // written atomically
+        } else {
+            targetFile.writeText(json)
+            tempFile.delete()
+        }
         val updated = _snapshotTimestamps.value.toMutableMap()
         updated[snapshot.presetId] = snapshot.capturedAtMillis
         _snapshotTimestamps.value = updated
@@ -105,37 +123,50 @@ class PresetSnapshotStore(context: Context) {
     }
 
     suspend fun findRouteSnapshotByRouteNo(routeNo: String): Pair<PresetSnapshot, CachedRouteSnapshot>? = withContext(Dispatchers.IO) {
-        val clean = routeNo.trim().replace("-", "").replace(" ", "").lowercase()
+        val normQuery = normalizeRouteKey(routeNo)
+        if (normQuery.isEmpty()) return@withContext null
         val allSnapshots = loadAllSnapshots()
+
         for (snapshot in allSnapshots) {
             val match = snapshot.routes.firstOrNull {
-                it.routeNo.trim().replace("-", "").replace(" ", "").lowercase() == clean
+                normalizeRouteKey(it.routeNo) == normQuery
             }
-            if (match != null) {
+            if (match != null && hasStops(match)) {
                 return@withContext Pair(snapshot, match)
             }
         }
+
         for (snapshot in allSnapshots) {
             val match = snapshot.routes.firstOrNull {
-                val rClean = it.routeNo.trim().replace("-", "").replace(" ", "").lowercase()
-                rClean.contains(clean) || clean.contains(rClean)
+                val rNorm = normalizeRouteKey(it.routeNo)
+                rNorm.contains(normQuery) || normQuery.contains(rNorm)
             }
-            if (match != null) {
+            if (match != null && hasStops(match)) {
                 return@withContext Pair(snapshot, match)
             }
         }
+
         for (snapshot in allSnapshots) {
             for (vehicle in snapshot.vehicles) {
                 val synthetic = extractSyntheticRoute(vehicle)
                 if (synthetic != null) {
-                    val rClean = synthetic.routeNo.trim().replace("-", "").replace(" ", "").lowercase()
-                    if (rClean == clean || rClean.contains(clean) || clean.contains(rClean)) {
+                    val rNorm = normalizeRouteKey(synthetic.routeNo)
+                    if ((rNorm == normQuery || rNorm.contains(normQuery) || normQuery.contains(rNorm)) && hasStops(synthetic)) {
                         return@withContext Pair(snapshot, synthetic)
                     }
                 }
             }
         }
         null
+    }
+
+    private fun normalizeRouteKey(input: String): String =
+        input.trim().uppercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
+
+    private fun hasStops(route: CachedRouteSnapshot): Boolean {
+        val upStops = route.routeDetails.up?.stops.orEmpty()
+        val downStops = route.routeDetails.down?.stops.orEmpty()
+        return upStops.isNotEmpty() || downStops.isNotEmpty()
     }
 
     suspend fun findMatchingRouteSnapshots(query: String): List<Pair<PresetSnapshot, CachedRouteSnapshot>> = withContext(Dispatchers.IO) {
