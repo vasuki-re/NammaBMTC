@@ -102,7 +102,8 @@ fun VehicleTrackingScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        if (live == null) {
+        val hasRouteInfo = state.selectedVehicle != null && (live != null || state.routeStops.isNotEmpty())
+        if (!hasRouteInfo) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -162,9 +163,9 @@ fun VehicleTrackingScreen(
             }
 
             when {
-                state.isLoading && state.selectedVehicle == null -> {
+                state.isLoading -> {
                     ShadcnLoading(
-                        text = "Locating bus...",
+                        text = if (state.selectedVehicle != null) "Loading live tracking..." else "Locating bus...",
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -180,7 +181,7 @@ fun VehicleTrackingScreen(
                     )
                 }
 
-                state.selectedVehicle != null -> {
+                state.selectedVehicle != null && state.routeStops.isEmpty() -> {
                     TrackingUnavailableState(
                         icon = Icons.Default.DirectionsBus,
                         title = "Waiting for live GPS",
@@ -190,7 +191,6 @@ fun VehicleTrackingScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-
                 state.errorMessage != null -> {
                     ShadcnEmptyState(
                         icon = Icons.Default.DirectionsBus,
@@ -240,7 +240,7 @@ fun VehicleTrackingScreen(
                 }
             }
         } else {
-            val busPos = if (live.latitude != null &&
+            val busPos = if (live?.latitude != null &&
                 live.longitude != null &&
                 live.latitude in 11.0..15.5 &&
                 live.longitude in 75.0..80.0
@@ -252,13 +252,12 @@ fun VehicleTrackingScreen(
 
             val originStation = state.routeStops.firstOrNull()?.sourceStation
                 ?: state.routeStops.firstOrNull()?.stationName
-                ?: live.previousStop
+                ?: live?.previousStop
                 ?: "Origin Terminal"
             val destStation = state.routeStops.firstOrNull()?.destinationStation
                 ?: state.routeStops.lastOrNull()?.stationName
-                ?: live.nextStop
+                ?: live?.nextStop
                 ?: "Destination Terminal"
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -292,7 +291,7 @@ fun VehicleTrackingScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = live.vehicleNumber ?: state.searchQuery,
+                                    text = live?.vehicleNumber ?: state.selectedVehicle?.vehicleRegNo ?: state.searchQuery,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold
                                 )
@@ -301,9 +300,10 @@ fun VehicleTrackingScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                if (!live.routeNo.isNullOrEmpty()) {
+                                val displayRouteNo = live?.routeNo ?: state.routeStops.firstOrNull()?.routeNo
+                                if (!displayRouteNo.isNullOrEmpty()) {
                                     ShadcnBadge(
-                                        text = live.routeNo,
+                                        text = displayRouteNo,
                                         backgroundColor = MaterialTheme.colorScheme.primary,
                                         contentColor = MaterialTheme.colorScheme.onPrimary
                                     )
@@ -314,10 +314,16 @@ fun VehicleTrackingScreen(
                                         backgroundColor = MaterialTheme.colorScheme.tertiaryContainer,
                                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                                     )
-                                } else {
+                                } else if (live != null) {
                                     LiveStatusBadge(
                                         isTrackerOff = live.lastReceivedDateTimeFlag == 1,
                                         lastDataChangeAtMillis = state.lastDataChangeAtMillis
+                                    )
+                                } else {
+                                    ShadcnBadge(
+                                        text = "GPS IDLE",
+                                        backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -406,7 +412,7 @@ fun VehicleTrackingScreen(
 
                         FreshnessLabel(
                             lastCheckedAtMillis = state.lastCheckedAtMillis,
-                            feedTime = live.lastRefreshOn,
+                            feedTime = live?.lastRefreshOn,
                             refreshError = state.refreshError,
                             onRetry = viewModel::refreshNow
                         )
@@ -424,8 +430,8 @@ fun VehicleTrackingScreen(
             }
 
             if (viewMode == 1) {
-                val markers = remember(busPos, live.heading, live.vehicleNumber, live.routeNo, live.nextStop, live.vehicleId) {
-                    if (busPos != null) {
+                val markers = remember(busPos, live?.heading, live?.vehicleNumber, live?.routeNo, live?.nextStop, live?.vehicleId) {
+                    if (busPos != null && live != null) {
                         listOf(
                             MapMarkerData(
                                 id = live.vehicleId?.toString() ?: "bus",
@@ -465,7 +471,7 @@ fun VehicleTrackingScreen(
                         stopPositions = stopPositions,
                         routeGeometry = state.routeWaypoints,
                         focusPosition = state.focusPosition ?: busPos,
-                        trackingKey = state.selectedVehicle?.vehicleId ?: live.vehicleId,
+                        trackingKey = state.selectedVehicle?.vehicleId ?: live?.vehicleId,
                         recenterSignal = recenterSignal
                     )
 
@@ -486,11 +492,11 @@ fun VehicleTrackingScreen(
                     }
                 }
             } else {
-                val currentStopIndex = remember(state.routeStops, live.latitude, live.longitude) {
+                val currentStopIndex = remember(state.routeStops, live?.latitude, live?.longitude) {
                     if (state.routeStops.isEmpty()) return@remember -1
 
-                    val busLat = live.latitude
-                    val busLon = live.longitude
+                    val busLat = live?.latitude
+                    val busLon = live?.longitude
                     if (busLat != null && busLon != null && busLat in 11.0..15.5 && busLon in 75.0..80.0) {
                         var closestIndex = -1
                         var minDistanceSq = Double.MAX_VALUE

@@ -312,9 +312,13 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
         if (selected != null && selected.routeName?.trim().equals(query, ignoreCase = true)) {
             return Result.success(selected)
         }
-        return repository.searchStops(query).map { stops ->
+        val networkResult = repository.searchStops(query).map { stops ->
             stops.firstOrNull { it.routeName?.trim().equals(query, ignoreCase = true) }
         }
+        if (networkResult.isSuccess && networkResult.getOrNull() != null) {
+            return networkResult
+        }
+        return Result.success(StopSearchItem(routeId = null, routeName = query))
     }
 
     fun resetResults() {

@@ -345,6 +345,14 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
 
                     trackerOffline = live?.lastReceivedDateTimeFlag == 1
                     hasLive = live != null
+                    if (live == null) {
+                        val regNo = _uiState.value.selectedVehicle?.vehicleRegNo.orEmpty()
+                        val cached = if (regNo.isNotBlank()) snapshotStore.findVehicleSnapshot(regNo) else null
+                        if (cached != null && !_uiState.value.isSimulated) {
+                            startSimulation(cached.first, cached.second)
+                            return@flow
+                        }
+                    }
 
                     _uiState.update {
                         it.copy(

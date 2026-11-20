@@ -180,7 +180,8 @@ class PresetSyncManager(
 
     private suspend fun resolveRouteParentId(routeNo: String): Int? {
         val search = bmtcRepository.searchRoute(routeNo).getOrNull()
-        return search?.firstOrNull()?.routeParentId
+        val exact = search?.firstOrNull { it.routeNo.equals(routeNo, ignoreCase = true) }
+        return exact?.routeParentId ?: search?.firstOrNull()?.routeParentId
     }
 
     private fun setSyncing(presetId: String, syncing: Boolean) {
