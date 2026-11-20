@@ -35,6 +35,7 @@ import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.infowindow.InfoWindow
 import kotlin.math.abs
 
 data class MapMarkerData(
@@ -250,6 +251,8 @@ private fun syncRoute(
         outlinePaint.strokeCap = Paint.Cap.ROUND
         outlinePaint.strokeJoin = Paint.Join.ROUND
         outlinePaint.isAntiAlias = true
+        infoWindow = null
+        setOnClickListener { _, _, _ -> true }
     }
     map.overlays.add(polyline)
     state.polyline = polyline
@@ -276,8 +279,12 @@ private fun syncStops(
             position = GeoPoint(latLng.latitude, latLng.longitude)
             icon = stopDrawable
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-            title = "Stop ${index + 1}"
-            setOnMarkerClickListener { _, _ -> false }
+            infoWindow = null
+            setOnMarkerClickListener { m, _ ->
+                m.closeInfoWindow()
+                InfoWindow.closeAllInfoWindowsOn(map)
+                true
+            }
         }
         map.overlays.add(marker)
         marker
@@ -324,6 +331,7 @@ private fun syncBuses(
 
         overlay.marker.title = bus.title
         overlay.marker.snippet = bus.snippet
+        overlay.marker.infoWindow = null
         overlay.marker.icon = getCachedBusMarkerDrawable(context, bus.heading)
         overlay.marker.setOnMarkerClickListener { _, _ ->
             onMarkerClick(bus)
