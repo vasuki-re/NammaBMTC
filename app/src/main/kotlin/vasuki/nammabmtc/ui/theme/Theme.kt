@@ -35,10 +35,10 @@ private val DarkColorScheme = darkColorScheme(
     onBackground = Zinc50,
     surface = Color(0xFF121214),
     onSurface = Zinc50,
-    surfaceVariant = Zinc900,
+    surfaceVariant = Zinc800,
     onSurfaceVariant = Zinc400,
-    outline = Zinc800,
-    outlineVariant = Zinc700,
+    outline = Zinc700,
+    outlineVariant = Zinc600,
     error = Red600,
     onError = Color.White
 )

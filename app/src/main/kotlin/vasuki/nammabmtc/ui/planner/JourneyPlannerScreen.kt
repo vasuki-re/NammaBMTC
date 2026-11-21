@@ -301,7 +301,8 @@ private fun JourneyOptionCard(
                             if (isClickable) {
                                 Modifier
                                     .clickable { onTrackBus(trackTarget!!) }
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
                                     .padding(horizontal = 10.dp, vertical = 8.dp)
                             } else {
                                 Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
