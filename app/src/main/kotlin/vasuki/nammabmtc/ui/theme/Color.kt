@@ -14,8 +14,6 @@ val Zinc800 = Color(0xFF27272A)
 val Zinc900 = Color(0xFF18181B)
 val Zinc950 = Color(0xFF09090B)
 
-val Green600 = Color(0xFF16A34A)
-val Green100 = Color(0xFFDCFCE7)
 val Red600 = Color(0xFFDC2626)
 val Red100 = Color(0xFFFEE2E2)
 val Blue600 = Color(0xFF2563EB)

@@ -60,8 +60,6 @@ import vasuki.nammabmtc.ui.components.ShadcnLoading
 import vasuki.nammabmtc.ui.components.ShadcnSegmentedControl
 import vasuki.nammabmtc.ui.map.BusMapView
 import vasuki.nammabmtc.ui.map.MapMarkerData
-import vasuki.nammabmtc.ui.theme.Green100
-import vasuki.nammabmtc.ui.theme.Green600
 
 @Composable
 fun RouteTrackingScreen(
@@ -245,10 +243,7 @@ fun RouteTrackingScreen(
                                         )
                                     } else {
                                         ShadcnBadge(
-                                            text = "${state.activeBuses.size} LIVE",
-                                            backgroundColor = Green100,
-                                            contentColor = Green600,
-                                            borderColor = Green600
+                                            text = "${state.activeBuses.size} LIVE"
                                         )
                                     }
                                 }
@@ -355,8 +350,8 @@ fun RouteTrackingScreen(
                         ShadcnBadge(
                             text = "${state.activeBuses.size} Active Buses Running",
                             backgroundColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                            borderColor = Green600,
-                            contentColor = Green600
+                            borderColor = MaterialTheme.colorScheme.outline,
+                            contentColor = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
@@ -382,7 +377,7 @@ fun RouteTrackingScreen(
                                         Icon(
                                             imageVector = Icons.Default.DirectionsBus,
                                             contentDescription = null,
-                                            tint = Green600,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(24.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
@@ -418,7 +413,7 @@ fun RouteTrackingScreen(
                                         text = "ETA: $eta",
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Green600
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
 
@@ -493,10 +488,7 @@ fun RouteTrackingScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             ShadcnBadge(
-                                text = "${state.activeBuses.size} Active Buses",
-                                backgroundColor = Green100,
-                                contentColor = Green600,
-                                borderColor = Green600
+                                text = "${state.activeBuses.size} Active Buses"
                             )
                         }
                         Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
@@ -521,13 +513,13 @@ fun RouteTrackingScreen(
                                         modifier = Modifier
                                             .size(26.dp)
                                             .clip(CircleShape)
-                                            .background(Green600),
+                                            .background(MaterialTheme.colorScheme.primary),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.DirectionsBus,
                                             contentDescription = null,
-                                            tint = androidx.compose.ui.graphics.Color.White,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }

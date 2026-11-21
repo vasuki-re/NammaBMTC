@@ -51,8 +51,6 @@ import vasuki.nammabmtc.ui.components.ShadcnCard
 import vasuki.nammabmtc.ui.components.ShadcnEmptyState
 import vasuki.nammabmtc.ui.components.ShadcnInput
 import vasuki.nammabmtc.ui.components.ShadcnLoading
-import vasuki.nammabmtc.ui.theme.Green100
-import vasuki.nammabmtc.ui.theme.Green600
 
 @Composable
 fun JourneyPlannerScreen(
@@ -196,10 +194,7 @@ fun JourneyPlannerScreen(
                     fontWeight = FontWeight.Bold
                 )
                 ShadcnBadge(
-                    text = "Live Active",
-                    backgroundColor = Green100,
-                    contentColor = Green600,
-                    borderColor = Green600
+                    text = "Live Active"
                 )
             }
 
@@ -285,8 +280,8 @@ private fun JourneyOptionCard(
                 Text(
                     text = if (totalFare > 0.0) "Approx. Fare - Rs. ${totalFare.toInt()}" else "Fare: Standard",
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Green600
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
 
@@ -342,9 +337,7 @@ private fun JourneyOptionCard(
                             Spacer(modifier = Modifier.width(8.dp))
 
                             ShadcnBadge(
-                                text = if (isDirect) "Direct" else "Leg ${index + 1}",
-                                backgroundColor = if (isDirect) Green100 else MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = if (isDirect) Green600 else MaterialTheme.colorScheme.onSurfaceVariant
+                                text = if (isDirect) "Direct" else "Leg ${index + 1}"
                             )
                         }
 

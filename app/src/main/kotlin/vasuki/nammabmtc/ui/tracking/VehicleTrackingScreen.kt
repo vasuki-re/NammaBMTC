@@ -70,8 +70,6 @@ import vasuki.nammabmtc.ui.components.ShadcnSegmentedControl
 import vasuki.nammabmtc.ui.map.BusMapView
 import vasuki.nammabmtc.ui.map.MapMarkerData
 import vasuki.nammabmtc.ui.theme.Amber600
-import vasuki.nammabmtc.ui.theme.Green100
-import vasuki.nammabmtc.ui.theme.Green600
 
 @Composable
 fun VehicleTrackingScreen(
@@ -381,7 +379,7 @@ fun VehicleTrackingScreen(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(Green600)
+                                    .background(MaterialTheme.colorScheme.primary)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -550,13 +548,13 @@ fun VehicleTrackingScreen(
                                         modifier = Modifier
                                             .size(28.dp)
                                             .clip(CircleShape)
-                                            .background(Green600),
+                                            .background(MaterialTheme.colorScheme.primary),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.DirectionsBus,
                                             contentDescription = null,
-                                            tint = androidx.compose.ui.graphics.Color.White,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -604,10 +602,7 @@ fun VehicleTrackingScreen(
 
                                     if (isCurrent) {
                                         ShadcnBadge(
-                                            text = "CURRENT BUS LOCATION",
-                                            backgroundColor = Green100,
-                                            contentColor = Green600,
-                                            borderColor = Green600
+                                            text = "CURRENT BUS LOCATION"
                                         )
                                     }
                                 }
@@ -616,7 +611,7 @@ fun VehicleTrackingScreen(
                                     Text(
                                         text = "ETA: ${stop.etaStatus}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (isCurrent) Green600 else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -650,20 +645,16 @@ private fun LiveStatusBadge(
         isStale -> "STALE"
         else -> "LIVE"
     }
-    val background = when {
-        isTrackerOff -> MaterialTheme.colorScheme.surfaceVariant
-        isStale -> MaterialTheme.colorScheme.surfaceVariant
-        else -> Green100
-    }
+    val background = MaterialTheme.colorScheme.surfaceVariant
     val content = when {
         isTrackerOff -> MaterialTheme.colorScheme.onSurfaceVariant
-        isStale -> MaterialTheme.colorScheme.onSurface
-        else -> Green600
+        isStale -> Amber600
+        else -> MaterialTheme.colorScheme.onSurface
     }
     val border = when {
         isTrackerOff -> MaterialTheme.colorScheme.outline
         isStale -> Amber600
-        else -> Green600
+        else -> MaterialTheme.colorScheme.outline
     }
 
     ShadcnBadge(
