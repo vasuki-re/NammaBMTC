@@ -166,13 +166,18 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                 .onSuccess { list ->
                     if (generation != searchGeneration) return@onSuccess
                     if (list.isEmpty()) {
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                errorMessage = "Bus \"$query\" is not currently in service or registered.",
-                                searchFailed = false,
-                                searchResults = emptyList()
-                            )
+                        val cached = snapshotStore.findVehicleSnapshot(query)
+                        if (cached != null) {
+                            startSimulation(cached.first, cached.second)
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    errorMessage = "Bus \"$query\" is not currently in service or registered.",
+                                    searchFailed = false,
+                                    searchResults = emptyList()
+                                )
+                            }
                         }
                     } else if (list.size == 1) {
                         val item = list.first()
@@ -470,6 +475,11 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
 
                 if (result != null) {
                     val simTimeStr = SimpleDateFormat("hh:mm a", Locale.US).format(Date(presetSnapshot.capturedAtMillis))
+                    val statusLabel = when {
+                        result.isExpired -> "Trip Concluded ($simTimeStr)"
+                        result.isCompleted -> "At Terminus ($simTimeStr)"
+                        else -> "Simulated ($simTimeStr)"
+                    }
                     val simLive = LiveLocationItem(
                         latitude = result.position.latitude,
                         longitude = result.position.longitude,
@@ -478,7 +488,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                         previousStop = result.previousStopName,
                         vehicleId = vehicleSnapshot.vehicleId,
                         vehicleNumber = vehicleSnapshot.regNo,
-                        lastRefreshOn = "Simulated ($simTimeStr)",
+                        lastRefreshOn = statusLabel,
                         tripStatus = if (result.isCompleted) 1.0 else 0.0,
                         lastReceivedDateTimeFlag = 0
                     )
@@ -489,8 +499,14 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                             lastCheckedAtMillis = now
                         )
                     }
+                    if (result.isCompleted) {
+                        delay(30_000L)
+                    } else {
+                        delay(1000L)
+                    }
+                } else {
+                    delay(5000L)
                 }
-                delay(1000L)
             }
         }
     }

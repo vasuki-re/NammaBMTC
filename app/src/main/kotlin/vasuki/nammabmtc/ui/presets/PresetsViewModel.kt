@@ -311,9 +311,20 @@ class PresetsViewModel(
         return true
     }
 
-    fun removePreset(id: String): PresetItem? = presetsRepository.remove(id)
+    fun removePreset(id: String): PresetItem? {
+        val removed = presetsRepository.remove(id)
+        if (removed != null) {
+            viewModelScope.launch {
+                snapshotStore?.deleteSnapshot(id)
+                syncManager?.removeScheduledPresetId(id)
+            }
+        }
+        return removed
+    }
 
-    fun restorePreset(item: PresetItem) = presetsRepository.restore(item)
+    fun restorePreset(item: PresetItem) {
+        presetsRepository.restore(item)
+    }
 
     fun togglePinned(id: String) {
         val current = presets.value.firstOrNull { it.id == id } ?: return

@@ -17,21 +17,40 @@ class PresetSyncWorker(
             return@withContext Result.success()
         }
 
-        val result = try {
+        val selectedIds = syncManager.getScheduledPresetIds()
+        val targets = if (selectedIds.isNotEmpty()) {
+            syncManager.presetsRepository.presets.value.filter { it.id in selectedIds }
+        } else {
+            syncManager.presetsRepository.presets.value.filter { it.pinned }
+        }
+
+        if (targets.isEmpty()) {
+            syncManager.scheduleNextDailyRun()
+            return@withContext Result.success()
+        }
+
+        try {
             val syncedCount = syncManager.syncScheduledPresets()
-            if (syncedCount >= 0) {
+            if (syncedCount > 0) {
+                syncManager.scheduleNextDailyRun()
                 Result.success()
+            } else {
+                if (runAttemptCount >= 3) {
+                    syncManager.scheduleNextDailyRun()
+                    Result.failure()
+                } else {
+                    Result.retry()
+                }
+            }
+        } catch (e: Exception) {
+            if (runAttemptCount >= 3) {
+                syncManager.scheduleNextDailyRun()
+                Result.failure()
             } else {
                 Result.retry()
             }
-        } catch (e: Exception) {
-            Result.retry()
         }
-
-        syncManager.scheduleNextDailyRun()
-        result
     }
-
     companion object {
         const val WORK_NAME = "daily_preset_prefetch"
         const val TAG = "preset_sync"

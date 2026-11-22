@@ -24,10 +24,11 @@ import java.util.Calendar
 
 class PresetSyncManager(
     private val context: Context,
-    private val snapshotStore: PresetSnapshotStore = PresetSnapshotStore(context),
-    private val presetsRepository: PresetsRepository = PresetsRepository(context),
+    val snapshotStore: PresetSnapshotStore = PresetSnapshotStore(context),
+    val presetsRepository: PresetsRepository = PresetsRepository(context),
     private val bmtcRepository: BmtcRepository = BmtcRepository()
 ) {
+    private val syncMutexes = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
     private val prefs = context.getSharedPreferences("bmtc_preset_sync", Context.MODE_PRIVATE)
     private val _isSyncing = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val isSyncing: StateFlow<Map<String, Boolean>> = _isSyncing.asStateFlow()
@@ -39,6 +40,8 @@ class PresetSyncManager(
     fun isPresetSyncing(presetId: String): Boolean = _isSyncing.value[presetId] == true
 
     suspend fun downloadPreset(preset: PresetItem): Result<PresetSnapshot> = withContext(Dispatchers.IO) {
+        val mutex = syncMutexes.computeIfAbsent(preset.id) { kotlinx.coroutines.sync.Mutex() }
+        mutex.lock()
         setSyncing(preset.id, true)
         try {
             val vehicles = mutableListOf<CachedVehicleSnapshot>()
@@ -130,12 +133,35 @@ class PresetSyncManager(
                     }
                 }
             }
+            val existing = snapshotStore.getSnapshot(preset.id)
+            val mergedVehicles = if (vehicles.isNotEmpty()) {
+                vehicles
+            } else {
+                existing?.vehicles.orEmpty()
+            }
+
+            val mergedRoutes = if (routes.isNotEmpty()) {
+                routes
+            } else {
+                existing?.routes.orEmpty()
+            }
+
+            val hadTargetItems = preset.vehicles.isNotEmpty() || preset.routes.isNotEmpty()
+            if (hadTargetItems && mergedVehicles.isEmpty() && mergedRoutes.isEmpty()) {
+                return@withContext Result.failure(java.io.IOException("Unable to fetch fresh route or vehicle data from BMTC"))
+            }
+
+            val capturedAt = if (vehicles.isNotEmpty() || routes.isNotEmpty()) {
+                System.currentTimeMillis()
+            } else {
+                existing?.capturedAtMillis ?: System.currentTimeMillis()
+            }
 
             val snapshot = PresetSnapshot(
                 presetId = preset.id,
-                capturedAtMillis = System.currentTimeMillis(),
-                vehicles = vehicles,
-                routes = routes
+                capturedAtMillis = capturedAt,
+                vehicles = mergedVehicles,
+                routes = mergedRoutes
             )
             snapshotStore.saveSnapshot(snapshot)
             Result.success(snapshot)
@@ -143,6 +169,7 @@ class PresetSyncManager(
             Result.failure(e)
         } finally {
             setSyncing(preset.id, false)
+            mutex.unlock()
         }
     }
 
@@ -209,6 +236,15 @@ class PresetSyncManager(
         prefs.edit().putStringSet(KEY_SCHEDULED_PRESET_IDS, ids).apply()
     }
 
+    fun removeScheduledPresetId(presetId: String) {
+        val current = _scheduledPresetIds.value
+        if (presetId in current) {
+            val updated = current - presetId
+            _scheduledPresetIds.value = updated
+            prefs.edit().putStringSet(KEY_SCHEDULED_PRESET_IDS, updated).apply()
+        }
+    }
+
     fun isPresetScheduled(presetId: String): Boolean {
         val selected = _scheduledPresetIds.value
         return if (selected.isNotEmpty()) {
@@ -235,7 +271,7 @@ class PresetSyncManager(
         return (target.timeInMillis - now.timeInMillis).coerceAtLeast(0L)
     }
 
-    fun scheduleNextDailyRun() {
+    fun scheduleNextDailyRun(policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE) {
         if (!isScheduleEnabled()) return
         val delayMillis = getNextRunDelayMillis() ?: return
         val constraints = Constraints.Builder()
@@ -250,7 +286,7 @@ class PresetSyncManager(
 
         WorkManager.getInstance(context).enqueueUniqueWork(
             PresetSyncWorker.WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
+            policy,
             workRequest
         )
     }

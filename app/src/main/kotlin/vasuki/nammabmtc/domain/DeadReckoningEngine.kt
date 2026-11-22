@@ -14,7 +14,9 @@ data class SimulatedPositionResult(
     val nextStopName: String?,
     val previousStopName: String?,
     val isCompleted: Boolean,
-    val progressFraction: Float
+    val progressFraction: Float,
+    val isExpired: Boolean = false,
+    val elapsedSinceEndMillis: Long = 0L
 )
 
 object DeadReckoningEngine {
@@ -86,6 +88,8 @@ object DeadReckoningEngine {
                 val prev = validStops[validStops.size - 2]
                 computeBearing(LatLng(prev.latitude!!, prev.longitude!!), pos)
             } else 0f
+            val elapsedSinceEnd = currentTimeMillis - timeline.last()
+            val isExpired = elapsedSinceEnd > 30 * 60 * 1000L
             return SimulatedPositionResult(
                 position = pos,
                 heading = heading,
@@ -93,7 +97,9 @@ object DeadReckoningEngine {
                 nextStopName = null,
                 previousStopName = lastStop.stationName,
                 isCompleted = true,
-                progressFraction = 1f
+                progressFraction = 1f,
+                isExpired = isExpired,
+                elapsedSinceEndMillis = elapsedSinceEnd
             )
         }
 

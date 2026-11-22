@@ -71,9 +71,15 @@ class PresetSnapshotStore(context: Context) {
     }
 
     suspend fun getSnapshot(presetId: String): PresetSnapshot? = withContext(Dispatchers.IO) {
-        memoryCache[presetId]?.let { return@withContext it }
         val file = File(directory, "$presetId.json")
-        if (!file.exists()) return@withContext null
+        if (!file.exists()) {
+            memoryCache.remove(presetId)
+            return@withContext null
+        }
+        val cached = memoryCache[presetId]
+        if (cached != null && file.lastModified() <= cached.capturedAtMillis) {
+            return@withContext cached
+        }
         runCatching {
             val json = file.readText()
             val parsed = gson.fromJson(json, PresetSnapshot::class.java)

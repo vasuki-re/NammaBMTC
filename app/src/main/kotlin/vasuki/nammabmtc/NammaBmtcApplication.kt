@@ -1,6 +1,7 @@
 package vasuki.nammabmtc
 
 import android.app.Application
+import androidx.work.ExistingWorkPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -16,7 +17,7 @@ class NammaBmtcApplication : Application() {
         VehicleFleetCache.init(this)
         val syncManager = PresetSyncManager(this)
         if (syncManager.isScheduleEnabled()) {
-            syncManager.scheduleNextDailyRun()
+            syncManager.scheduleNextDailyRun(ExistingWorkPolicy.KEEP)
         }
         CoroutineScope(Dispatchers.IO).launch {
             runCatching {
