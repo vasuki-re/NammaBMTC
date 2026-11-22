@@ -522,12 +522,12 @@ private fun PresetCard(
                     }
                 }
                 if (isCollapsible) {
-                    IconButton(onClick = onToggleCollapse, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = onToggleCollapse, modifier = Modifier.size(38.dp)) {
                         Icon(
                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = if (isExpanded) "Collapse preset" else "Expand preset",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -537,41 +537,41 @@ private fun PresetCard(
                         contentDescription = "Pinned",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
-                            .padding(end = 6.dp)
+                            .padding(end = 4.dp)
                             .size(16.dp)
                     )
                 }
                 if (isSyncing) {
                     CircularProgressIndicator(
                         modifier = Modifier
-                            .padding(horizontal = 6.dp)
-                            .size(16.dp),
+                            .padding(horizontal = 8.dp)
+                            .size(18.dp),
                         strokeWidth = 2.dp
                     )
                 } else {
-                    IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = onDownload, modifier = Modifier.size(38.dp)) {
                         Icon(
                             imageVector = Icons.Default.CloudDownload,
                             contentDescription = "Download snapshot",
                             tint = if (snapshotTimestamp != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
-                IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(38.dp)) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "Edit preset",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(38.dp)) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Delete preset",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

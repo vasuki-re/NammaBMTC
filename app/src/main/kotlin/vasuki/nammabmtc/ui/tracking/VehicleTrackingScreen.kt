@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SensorsOff
 import androidx.compose.material.icons.filled.WifiOff
@@ -42,6 +43,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -77,6 +80,9 @@ fun VehicleTrackingScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    val pinnedVehicles by viewModel.pinnedVehicles.collectAsState()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var viewMode by remember { mutableIntStateOf(1) }
     var recenterSignal by remember { mutableIntStateOf(0) }
     val live = state.liveLocation
@@ -115,13 +121,21 @@ fun VehicleTrackingScreen(
                         value = state.searchQuery,
                         onValueChange = { viewModel.updateSearchQuery(it) },
                         placeholder = "Enter vehicle number",
-                        onSearch = { viewModel.searchVehicle() },
+                        onSearch = {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            viewModel.searchVehicle()
+                        },
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     ShadcnButton(
                         text = "Track",
-                        onClick = { viewModel.searchVehicle() },
+                        onClick = {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            viewModel.searchVehicle()
+                        },
                         enabled = state.searchQuery.isNotBlank() && !state.isLoading
                     )
                 }
@@ -136,11 +150,12 @@ fun VehicleTrackingScreen(
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
                                     .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                                     .clickable {
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
                                         viewModel.updateSearchQuery(recent)
                                         viewModel.searchVehicle(recent)
                                     }
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.History,
@@ -229,12 +244,61 @@ fun VehicleTrackingScreen(
                 }
 
                 else -> {
-                    ShadcnEmptyState(
-                        icon = Icons.Default.DirectionsBus,
-                        title = "Track Any BMTC Bus",
-                        description = "Enter vehicle number above or select an active bus to see live location on the map.",
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        ShadcnEmptyState(
+                            icon = Icons.Default.DirectionsBus,
+                            title = "Track Any BMTC Bus",
+                            description = "Enter vehicle number above or select an active bus to see live location on the map."
+                        )
+                        if (pinnedVehicles.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "PINNED BUSES",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(pinnedVehicles) { regNo ->
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                            .clickable {
+                                                keyboardController?.hide()
+                                                focusManager.clearFocus()
+                                                viewModel.updateSearchQuery(regNo)
+                                                viewModel.searchVehicle(regNo)
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PushPin,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = regNo,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -272,7 +336,7 @@ fun VehicleTrackingScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
                                     onClick = { viewModel.resetSearch() },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(40.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.ArrowBack,

@@ -48,6 +48,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.google.android.gms.maps.model.LatLng
 import vasuki.nammabmtc.data.model.ActiveBusItem
 import vasuki.nammabmtc.ui.components.ShadcnBadge
@@ -68,8 +70,9 @@ fun RouteTrackingScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var viewMode by remember { mutableIntStateOf(1) }
-
     BackHandler(enabled = state.selectedBus != null) {
         viewModel.clearSelectedBus()
     }
@@ -97,13 +100,21 @@ fun RouteTrackingScreen(
                         value = state.searchQuery,
                         onValueChange = { viewModel.updateSearchQuery(it) },
                         placeholder = "Enter bus route",
-                        onSearch = { viewModel.searchRoute() },
+                        onSearch = {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            viewModel.searchRoute()
+                        },
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     ShadcnButton(
                         text = "Search",
-                        onClick = { viewModel.searchRoute() },
+                        onClick = {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            viewModel.searchRoute()
+                        },
                         enabled = state.searchQuery.isNotBlank() && !state.isLoading
                     )
                 }
@@ -118,11 +129,12 @@ fun RouteTrackingScreen(
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
                                     .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                                     .clickable {
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
                                         viewModel.updateSearchQuery(recent)
                                         viewModel.searchRoute(recent)
                                     }
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.History,
@@ -211,7 +223,7 @@ fun RouteTrackingScreen(
                         ) {
                             IconButton(
                                 onClick = { viewModel.resetSearch() },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(40.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ArrowBack,

@@ -77,7 +77,8 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
     private val recentRepo = RecentSearchesRepository(application)
     private val _uiState = MutableStateFlow(VehicleTrackingUiState())
     val uiState: StateFlow<VehicleTrackingUiState> = _uiState.asStateFlow()
-
+    private val _pinnedVehicles = MutableStateFlow<List<String>>(emptyList())
+    val pinnedVehicles: StateFlow<List<String>> = _pinnedVehicles.asStateFlow()
     private val trackingEnabled = MutableStateFlow(false)
     private val trackingRequest = MutableStateFlow<TrackRequest?>(null)
 
@@ -92,7 +93,8 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
         loadRecents()
         viewModelScope.launch { VehicleFleetCache.prefetch() }
         viewModelScope.launch {
-            presetsRepository.presets.collect {
+            presetsRepository.presets.collect { presets ->
+                _pinnedVehicles.value = presets.filter { it.pinned }.flatMap { it.vehicles }.distinct()
                 loadRecents()
             }
         }

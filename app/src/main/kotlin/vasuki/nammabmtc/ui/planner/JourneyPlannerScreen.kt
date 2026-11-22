@@ -43,6 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import vasuki.nammabmtc.data.model.RouteLegItem
 import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.ui.components.ShadcnBadge
@@ -59,6 +61,8 @@ fun JourneyPlannerScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
 
     BackHandler(enabled = state.routes.isNotEmpty() || state.errorMessage != null || state.originSuggestions.isNotEmpty() || state.destinationSuggestions.isNotEmpty()) {
         viewModel.resetResults()
@@ -92,7 +96,11 @@ fun JourneyPlannerScreen(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 InlineSuggestionsCard(
                                     stops = state.originSuggestions,
-                                    onSelect = { viewModel.selectOrigin(it) }
+                                    onSelect = {
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
+                                        viewModel.selectOrigin(it)
+                                    }
                                 )
                             }
 
@@ -109,7 +117,11 @@ fun JourneyPlannerScreen(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 InlineSuggestionsCard(
                                     stops = state.destinationSuggestions,
-                                    onSelect = { viewModel.selectDestination(it) }
+                                    onSelect = {
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
+                                        viewModel.selectDestination(it)
+                                    }
                                 )
                             }
                         }
@@ -134,7 +146,11 @@ fun JourneyPlannerScreen(
 
                     ShadcnButton(
                         text = "Find Buses",
-                        onClick = { viewModel.planTrip() },
+                        onClick = {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            viewModel.planTrip()
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = state.originQuery.isNotBlank() && state.destinationQuery.isNotBlank() && !state.isPlanning
                     )
@@ -150,9 +166,12 @@ fun JourneyPlannerScreen(
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                .clickable { viewModel.selectRecentJourney(pair) }
+                                .clickable {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                    viewModel.selectRecentJourney(pair)
+                                }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Default.History,

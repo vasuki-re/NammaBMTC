@@ -164,9 +164,10 @@ private fun BmtcAppContent(
     val routeState by routeViewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val isFullscreen = (selectedTab == 0 && vehicleState.liveLocation != null) ||
-            (selectedTab == 1 && routeState.routeDetails != null)
-
+    val hasVehicleDetail = selectedTab == 0 && vehicleState.selectedVehicle != null &&
+        (vehicleState.liveLocation != null || vehicleState.routeStops.isNotEmpty() || vehicleState.isSimulated)
+    val hasRouteDetail = selectedTab == 1 && (routeState.routeDetails != null || routeState.selectedRoute != null)
+    val isFullscreen = hasVehicleDetail || hasRouteDetail
     BackHandler(enabled = selectedTab != 0 && !isFullscreen) {
         selectedTab = 0
     }
