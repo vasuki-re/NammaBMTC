@@ -33,12 +33,12 @@ private val DarkColorScheme = darkColorScheme(
     onSecondaryContainer = Zinc200,
     background = Zinc950,
     onBackground = Zinc50,
-    surface = Color(0xFF121214),
+    surface = Color(0xFF131316),
     onSurface = Zinc50,
-    surfaceVariant = Zinc800,
+    surfaceVariant = Color(0xFF1C1C21),
     onSurfaceVariant = Zinc400,
-    outline = Zinc700,
-    outlineVariant = Zinc600,
+    outline = Zinc800,
+    outlineVariant = Color(0xFF222227),
     error = Red600,
     onError = Color.White
 )

@@ -91,12 +91,14 @@ fun ShadcnInput(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp),
         placeholder = {
             Text(
                 text = placeholder,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 14.sp
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
         leadingIcon = leadingIcon?.let {
@@ -163,7 +165,7 @@ fun ShadcnButton(
 
     Button(
         onClick = onClick,
-        modifier = modifier.height(44.dp),
+        modifier = modifier.height(48.dp),
         enabled = enabled,
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
@@ -204,12 +206,13 @@ fun ShadcnBadge(
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     borderColor: Color = MaterialTheme.colorScheme.outline
 ) {
+    val shape = RoundedCornerShape(6.dp)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(shape)
             .background(backgroundColor)
-            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .border(1.dp, borderColor, shape)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -236,15 +239,15 @@ fun ShadcnSegmentedControl(
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         items.forEachIndexed { index, title ->
             val isSelected = index == selectedIndex
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .background(
                         if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent
                     )
@@ -252,7 +255,7 @@ fun ShadcnSegmentedControl(
                         if (isSelected) Modifier.border(
                             1.dp,
                             MaterialTheme.colorScheme.outline,
-                            RoundedCornerShape(8.dp)
+                            RoundedCornerShape(9.dp)
                         ) else Modifier
                     )
                     .clickable { onItemSelected(index) }
