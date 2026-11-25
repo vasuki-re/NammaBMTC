@@ -71,15 +71,57 @@ class BmtcRepository(
     }
 
     suspend fun searchRoute(query: String): Result<List<RouteSearchItem>> = apiResult {
+        val cleanQuery = query.trim().uppercase(Locale.ROOT)
         val request = mapOf(
-            "routetext" to query.trim().uppercase(Locale.ROOT),
+            "routetext" to cleanQuery,
             "lan" to "en"
         )
-        retryEmpty(SEARCH_EMPTY_RETRIES, SEARCH_EMPTY_BACKOFF_MS) {
+        val initial = retryEmpty(SEARCH_EMPTY_RETRIES, SEARCH_EMPTY_BACKOFF_MS) {
             val response = api.searchRoute(request)
             requireEnvelope(response.isSuccess, response.responseCode, response.message)
             response.data.orEmpty()
         }
+        if (initial.isNotEmpty()) {
+            return@apiResult initial
+        }
+        val baseToken = when {
+            cleanQuery.contains(" ") -> cleanQuery.substringBefore(" ").trim()
+            cleanQuery.count { it == '-' } > 1 -> {
+                val parts = cleanQuery.split("-")
+                "${parts[0]}-${parts[1]}"
+            }
+            else -> null
+        }
+        if (baseToken != null && baseToken.isNotEmpty() && baseToken != cleanQuery) {
+            val baseRequest = mapOf("routetext" to baseToken, "lan" to "en")
+            val fallback = retryEmpty(1, SEARCH_EMPTY_BACKOFF_MS) {
+                val response = api.searchRoute(baseRequest)
+                requireEnvelope(response.isSuccess, response.responseCode, response.message)
+                response.data.orEmpty()
+            }
+            if (fallback.isNotEmpty()) {
+                val queryClean = cleanQuery.filter { it.isLetterOrDigit() }
+                val exact = fallback.filter { item ->
+                    item.routeNo.orEmpty().uppercase(Locale.ROOT).filter { it.isLetterOrDigit() } == queryClean
+                }
+                if (exact.isNotEmpty()) return@apiResult exact
+
+                val queryTokens = cleanQuery.split(Regex("[\\s-]+")).map { it.filter { c -> c.isLetterOrDigit() } }.filter { it.isNotEmpty() }
+                val filtered = fallback.filter { item ->
+                    val rNo = item.routeNo.orEmpty().uppercase(Locale.ROOT)
+                    val rClean = rNo.filter { it.isLetterOrDigit() }
+                    if (rClean.contains(queryClean)) {
+                        true
+                    } else {
+                        val rTokens = rNo.split(Regex("[\\s-]+")).map { it.filter { c -> c.isLetterOrDigit() } }.filter { it.isNotEmpty() }
+                        queryTokens.isNotEmpty() && queryTokens.all { q -> rTokens.contains(q) }
+                    }
+                }
+                if (filtered.isNotEmpty()) return@apiResult filtered
+                return@apiResult fallback
+            }
+        }
+        initial
     }
 
     suspend fun getRouteDetails(routeParentId: Int): Result<RouteDetailsResponse> = apiResult {

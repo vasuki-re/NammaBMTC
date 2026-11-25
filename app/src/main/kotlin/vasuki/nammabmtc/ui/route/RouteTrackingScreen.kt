@@ -131,8 +131,7 @@ fun RouteTrackingScreen(
                                     .clickable {
                                         keyboardController?.hide()
                                         focusManager.clearFocus()
-                                        viewModel.updateSearchQuery(recent)
-                                        viewModel.searchRoute(recent)
+                                        viewModel.selectRecentRoute(recent)
                                     }
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                             ) {
@@ -144,7 +143,7 @@ fun RouteTrackingScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = recent,
+                                    text = recent.routeNo,
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Medium
                                 )

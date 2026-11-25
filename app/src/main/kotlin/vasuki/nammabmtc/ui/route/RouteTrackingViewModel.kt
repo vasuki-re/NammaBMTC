@@ -19,6 +19,7 @@ import vasuki.nammabmtc.data.model.RouteSearchItem
 import vasuki.nammabmtc.data.model.RouteStopDetail
 import vasuki.nammabmtc.data.repository.BmtcRepository
 import vasuki.nammabmtc.data.repository.RecentSearchesRepository
+import vasuki.nammabmtc.data.repository.RecentRouteItem
 import vasuki.nammabmtc.data.repository.PresetsRepository
 import vasuki.nammabmtc.data.cache.PresetSnapshotStore
 import vasuki.nammabmtc.data.model.CachedRouteSnapshot
@@ -37,7 +38,7 @@ data class RouteTrackingUiState(
     val selectedBus: ActiveBusItem? = null,
     val focusPosition: LatLng? = null,
     val routeWaypoints: List<LatLng> = emptyList(),
-    val recentSearches: List<String> = emptyList(),
+    val recentSearches: List<RecentRouteItem> = emptyList(),
     val isOfflineSnapshot: Boolean = false,
     val snapshotCapturedAtMillis: Long? = null
 )
@@ -68,11 +69,20 @@ class RouteTrackingViewModel @JvmOverloads constructor(
             .map { it.routeNo.trim().replace("-", "").replace(" ", "").uppercase() }
             .toSet()
 
-        val filtered = recentRepo.getRecentRoutes().filterNot { routeNo ->
-            val clean = routeNo.trim().replace("-", "").replace(" ", "").uppercase()
+        val filtered = recentRepo.getRecentRoutes().filterNot { item ->
+            val clean = item.routeNo.trim().replace("-", "").replace(" ", "").uppercase()
             clean in presetRouteKeys
         }
         _uiState.update { it.copy(recentSearches = filtered) }
+    }
+
+    fun selectRecentRoute(recent: RecentRouteItem) {
+        updateSearchQuery(recent.routeNo)
+        if (recent.routeParentId != null) {
+            selectRoute(RouteSearchItem(recent.routeNo, recent.routeParentId))
+        } else {
+            searchRoute(recent.routeNo)
+        }
     }
 
     fun updateSearchQuery(query: String) {
@@ -170,7 +180,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         val parentId = route.routeParentId
         val routeNo = route.routeNo.orEmpty()
         if (routeNo.isNotBlank()) {
-            recentRepo.addRecentRoute(routeNo)
+            recentRepo.addRecentRoute(routeNo, parentId)
             loadRecents()
         }
 

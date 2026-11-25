@@ -3,6 +3,11 @@ package vasuki.nammabmtc.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 
+data class RecentRouteItem(
+    val routeNo: String,
+    val routeParentId: Int? = null
+)
+
 class RecentSearchesRepository(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("bmtc_recent_searches", Context.MODE_PRIVATE)
 
@@ -23,16 +28,27 @@ class RecentSearchesRepository(context: Context) {
         saveList("recent_vehicles", current.take(MAX_RECENTS))
     }
 
-    fun getRecentRoutes(): List<String> {
-        return loadList("recent_routes").take(MAX_RECENTS)
+    fun getRecentRoutes(): List<RecentRouteItem> {
+        val raw = loadList("recent_routes").take(MAX_RECENTS)
+        return raw.mapNotNull { item ->
+            val parts = item.split("|#|")
+            if (parts.size >= 2) {
+                val rNo = parts[0].trim().uppercase()
+                val parentId = parts[1].trim().toIntOrNull()
+                if (rNo.isNotEmpty()) RecentRouteItem(rNo, parentId) else null
+            } else if (parts.size == 1 && parts[0].isNotBlank()) {
+                RecentRouteItem(parts[0].trim().uppercase(), null)
+            } else null
+        }
     }
 
-    fun addRecentRoute(routeNo: String) {
+    fun addRecentRoute(routeNo: String, routeParentId: Int? = null) {
         val trimmed = routeNo.trim().uppercase()
         if (trimmed.isEmpty()) return
-        val current = getRecentRoutes().toMutableList()
-        current.remove(trimmed)
-        current.add(0, trimmed)
+        val serialized = if (routeParentId != null) "$trimmed|#|$routeParentId" else trimmed
+        val current = loadList("recent_routes").toMutableList()
+        current.removeAll { it.split("|#|").firstOrNull()?.trim()?.uppercase() == trimmed }
+        current.add(0, serialized)
         saveList("recent_routes", current.take(MAX_RECENTS))
     }
 
