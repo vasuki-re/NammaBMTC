@@ -169,7 +169,7 @@ private fun BmtcAppContent(
 
     val hasVehicleDetail = selectedTab == 0 && vehicleState.selectedVehicle != null &&
         (vehicleState.liveLocation != null || vehicleState.routeStops.isNotEmpty() || vehicleState.isSimulated)
-    val hasRouteDetail = selectedTab == 1 && (routeState.routeDetails != null || routeState.selectedRoute != null)
+    val hasRouteDetail = selectedTab == 1 && routeState.routeDetails != null
     val isFullscreen = hasVehicleDetail || hasRouteDetail
     BackHandler(enabled = selectedTab != 0 && !isFullscreen) {
         selectedTab = 0

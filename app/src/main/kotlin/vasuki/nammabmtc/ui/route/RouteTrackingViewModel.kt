@@ -93,7 +93,15 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         val query = (queryOverride ?: _uiState.value.searchQuery).trim()
         if (query.isEmpty()) return
 
-        _uiState.update { it.copy(searchQuery = query, isLoading = true, errorMessage = null) }
+        _uiState.update {
+            it.copy(
+                searchQuery = query,
+                isLoading = true,
+                errorMessage = null,
+                selectedRoute = null,
+                routeDetails = null
+            )
+        }
 
         viewModelScope.launch {
             if (!isNetworkAvailable()) {
@@ -203,6 +211,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
+                            selectedRoute = null,
                             errorMessage = "You are offline and no snapshot exists for route \"$routeNo\"."
                         )
                     }
@@ -219,6 +228,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
+                            selectedRoute = null,
                             errorMessage = "Route identifier not found."
                         )
                     }
@@ -261,6 +271,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
+                                selectedRoute = null,
                                 errorMessage = error.apiMessageOr("Failed to load route details. Please retry.")
                             )
                         }
