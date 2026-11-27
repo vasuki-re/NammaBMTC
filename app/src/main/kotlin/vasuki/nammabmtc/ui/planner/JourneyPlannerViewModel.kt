@@ -18,6 +18,7 @@ import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.data.repository.BmtcRepository
 import vasuki.nammabmtc.data.repository.RecentSearchesRepository
 import vasuki.nammabmtc.data.repository.PresetsRepository
+import java.util.Locale
 
 data class JourneyPlannerUiState(
     val originQuery: String = "",
@@ -257,7 +258,9 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
             _uiState.update {
                 it.copy(
                     selectedOrigin = origin,
-                    selectedDestination = destination
+                    selectedDestination = destination,
+                    originQuery = origin.routeName.orEmpty(),
+                    destinationQuery = destination.routeName.orEmpty()
                 )
             }
 
@@ -309,16 +312,46 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
      * can silently plan a trip between the wrong stops.
      */
     private suspend fun resolveStop(selected: StopSearchItem?, query: String): Result<StopSearchItem?> {
-        if (selected != null && selected.routeName?.trim().equals(query, ignoreCase = true)) {
+        val cleanQuery = query.trim()
+        if (selected != null &&
+            selected.routeId != null &&
+            selected.centerLat != null &&
+            selected.centerLat != 0.0 &&
+            selected.routeName?.trim().equals(cleanQuery, ignoreCase = true)
+        ) {
             return Result.success(selected)
         }
-        val networkResult = repository.searchStops(query).map { stops ->
-            stops.firstOrNull { it.routeName?.trim().equals(query, ignoreCase = true) }
+
+        return repository.searchStops(cleanQuery).map { stops ->
+            val validStops = stops.filter {
+                it.routeId != null && it.centerLat != null && it.centerLat != 0.0
+            }
+            if (validStops.isEmpty()) return@map null
+
+            val exact = validStops.firstOrNull {
+                it.routeName?.trim().equals(cleanQuery, ignoreCase = true)
+            }
+            if (exact != null) return@map exact
+
+            val hub = validStops.firstOrNull {
+                val name = it.routeName?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                val q = cleanQuery.lowercase(Locale.ROOT)
+                name.contains(q) && (name.contains("bus station") || name.contains("bus stand") || name.contains("ttmc"))
+            }
+            if (hub != null) return@map hub
+
+            val prefix = validStops.firstOrNull {
+                it.routeName?.trim()?.startsWith(cleanQuery, ignoreCase = true) == true
+            }
+            if (prefix != null) return@map prefix
+
+            val contains = validStops.firstOrNull {
+                it.routeName?.trim()?.contains(cleanQuery, ignoreCase = true) == true
+            }
+            if (contains != null) return@map contains
+
+            validStops.first()
         }
-        if (networkResult.isSuccess && networkResult.getOrNull() != null) {
-            return networkResult
-        }
-        return Result.success(StopSearchItem(routeId = null, routeName = query))
     }
 
     fun resetResults() {

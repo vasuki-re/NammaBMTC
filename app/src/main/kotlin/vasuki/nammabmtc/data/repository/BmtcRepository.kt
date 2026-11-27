@@ -153,6 +153,9 @@ class BmtcRepository(
         val toLat = toStop.centerLat ?: 0.0
         val toLon = toStop.centerLon ?: 0.0
 
+        if (fromId <= 0 || toId <= 0 || fromLat == 0.0 || toLat == 0.0) {
+            throw BmtcApiException("Invalid stop selection. Please pick valid stops from suggestions.")
+        }
         val request = mapOf(
             "fromStationId" to fromId,
             "toStationId" to toId,
