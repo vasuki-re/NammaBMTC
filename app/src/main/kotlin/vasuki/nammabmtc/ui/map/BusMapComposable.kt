@@ -11,19 +11,35 @@ import android.graphics.Path
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.location.Location
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.delay
+import vasuki.nammabmtc.ui.components.ShadcnLoading
 import com.google.android.gms.maps.model.LatLng
 import java.io.File
 import org.osmdroid.config.Configuration
@@ -62,6 +78,8 @@ fun BusMapView(
     onMarkerClick: (MapMarkerData) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceArgb = surfaceColor.toArgb()
     val mapView = remember {
         val config = Configuration.getInstance()
         config.userAgentValue = "${context.packageName}/1.0 (Android; BMTC Transit Tracker)"
@@ -93,10 +111,33 @@ fun BusMapView(
             maxZoomLevel = 19.0
             controller.setZoom(13.8)
             controller.setCenter(GeoPoint(12.9716, 77.5946))
+            overlayManager.tilesOverlay.apply {
+                loadingBackgroundColor = surfaceArgb
+                loadingLineColor = android.graphics.Color.TRANSPARENT
+            }
         }
     }
 
     val overlayState = remember(mapView) { MapOverlayState() }
+    var isMapReady by remember { mutableStateOf(false) }
+
+    DisposableEffect(mapView) {
+        val handler = Handler(Looper.getMainLooper()) {
+            isMapReady = true
+            true
+        }
+        val handlers = mapView.tileProvider.tileRequestCompleteHandlers
+        handlers.add(handler)
+
+        onDispose {
+            handlers.remove(handler)
+        }
+    }
+
+    LaunchedEffect(mapView) {
+        delay(1000L)
+        isMapReady = true
+    }
 
     LaunchedEffect(mapView, overlayState) {
         val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -196,20 +237,43 @@ fun BusMapView(
         }
     }
 
-    AndroidView(
-        factory = { mapView },
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .clipToBounds(),
-        update = { map ->
-            val geometry = if (routeGeometry.size >= 2) routeGeometry else stopPositions
-            syncRoute(map, overlayState, geometry)
-            syncStops(map, overlayState, stopPositions, context)
-            syncBuses(map, overlayState, busMarkers, trackingKey, context, onMarkerClick)
-            reorderOverlays(map, overlayState)
-            map.invalidate()
+            .clipToBounds()
+    ) {
+        AndroidView(
+            factory = { mapView },
+            modifier = Modifier.fillMaxSize(),
+            update = { map ->
+                map.overlayManager.tilesOverlay.apply {
+                    loadingBackgroundColor = surfaceArgb
+                    loadingLineColor = android.graphics.Color.TRANSPARENT
+                }
+                val geometry = if (routeGeometry.size >= 2) routeGeometry else stopPositions
+                syncRoute(map, overlayState, geometry)
+                syncStops(map, overlayState, stopPositions, context)
+                syncBuses(map, overlayState, busMarkers, trackingKey, context, onMarkerClick)
+                reorderOverlays(map, overlayState)
+                map.invalidate()
+            }
+        )
+
+        AnimatedVisibility(
+            visible = !isMapReady,
+            enter = fadeIn(),
+            exit = fadeOut(animationSpec = tween(300))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+                contentAlignment = Alignment.Center
+            ) {
+                ShadcnLoading(text = "Loading map...")
+            }
         }
-    )
+    }
 }
 
 private class MapOverlayState {
