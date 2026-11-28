@@ -92,7 +92,6 @@ class PresetSyncManager(
                 }
             }
 
-            // Fallback: If no routes could be fetched via route search, try to extract any matching vehicle route
             if (routes.isEmpty() && preset.routes.isNotEmpty() && vehicles.isNotEmpty()) {
                 for (route in preset.routes) {
                     val rNorm = route.routeNo.uppercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }

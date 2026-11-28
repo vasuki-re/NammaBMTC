@@ -15,11 +15,6 @@ import java.io.File
 import java.io.IOException
 import java.util.Locale
 
-/**
- * Local copy of the BMTC fleet, mirroring the official app's track-my-bus flow:
- * download ListVehicles(AllVehicle) once per day, then filter locally instead of
- * depending on a per-search server query.
- */
 object VehicleFleetCache {
     private const val PREFS_NAME = "bmtc_vehicle_fleet"
     private const val KEY_FETCHED_AT = "fetched_at"
@@ -44,21 +39,15 @@ object VehicleFleetCache {
         fetchedAt = prefs()?.getLong(KEY_FETCHED_AT, 0L) ?: 0L
     }
 
-    /** Background warm-up; never surfaces errors to the UI. */
     suspend fun prefetch() {
         try {
             ensureLoaded(forceRefresh = !isFresh())
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // Silent by design: prefetch must not affect the search flow.
         }
     }
 
-    /**
-     * Returns matching vehicles, or null when no fleet is available at all
-     * (the caller should then fall back to a direct server query).
-     */
     suspend fun find(query: String): List<VehicleItem>? {
         val vehicles = try {
             ensureLoaded()
@@ -77,7 +66,6 @@ object VehicleFleetCache {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // Keep serving the fleet we already have when the refresh fails.
             filter(fleet.orEmpty(), query)
         }
     }

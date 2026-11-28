@@ -315,11 +315,11 @@ fun VehicleTrackingScreen(
             val originStation = state.routeStops.firstOrNull()?.sourceStation
                 ?: state.routeStops.firstOrNull()?.stationName
                 ?: live?.previousStop
-                ?: "Origin Terminal"
+                ?: "Not Available"
             val destStation = state.routeStops.firstOrNull()?.destinationStation
                 ?: state.routeStops.lastOrNull()?.stationName
                 ?: live?.nextStop
-                ?: "Destination Terminal"
+                ?: "Not Available"
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -449,10 +449,10 @@ fun VehicleTrackingScreen(
                             Text(
                                 text = originStation,
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                color = if (originStation == "Not Available") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                             )
                         }
-
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -466,10 +466,10 @@ fun VehicleTrackingScreen(
                             Text(
                                 text = destStation,
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                color = if (destStation == "Not Available") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                             )
                         }
-
                         Spacer(modifier = Modifier.height(6.dp))
 
                         FreshnessLabel(
@@ -554,8 +554,35 @@ fun VehicleTrackingScreen(
                     }
                 }
             } else {
-                val currentStopIndex = remember(state.routeStops, live?.latitude, live?.longitude) {
-                    if (state.routeStops.isEmpty()) return@remember -1
+                if (state.routeStops.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .weight(1f)
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DirectionsBus,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Text(
+                                text = "No running trips are available",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    val currentStopIndex = remember(state.routeStops, live?.latitude, live?.longitude) {
+                        if (state.routeStops.isEmpty()) return@remember -1
 
                     val busLat = live?.latitude
                     val busLon = live?.longitude
@@ -684,10 +711,12 @@ fun VehicleTrackingScreen(
                         Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                     }
                 }
+                }
             }
         }
     }
 }
+
 
 @Composable
 private fun LiveStatusBadge(

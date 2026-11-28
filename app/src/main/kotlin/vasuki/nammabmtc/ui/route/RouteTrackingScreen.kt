@@ -192,7 +192,7 @@ fun RouteTrackingScreen(
                 ShadcnEmptyState(
                     icon = Icons.Default.AltRoute,
                     title = "Search Any BMTC Route",
-                    description = "Enter route number like 401-AN, 258-C, KIA-9 to see live running buses on the map."
+                    description = "Enter route number to see live running buses on the map."
                 )
             }
         } else {
@@ -477,14 +477,40 @@ fun RouteTrackingScreen(
                         map
                     }
                 }
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f)
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+                if (state.stops.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .weight(1f)
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AltRoute,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Text(
+                                text = "No route stops available",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .weight(1f)
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                     item {
                         Row(
                             modifier = Modifier
@@ -581,6 +607,7 @@ fun RouteTrackingScreen(
 
                         Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                     }
+                }
                 }
             }
         }

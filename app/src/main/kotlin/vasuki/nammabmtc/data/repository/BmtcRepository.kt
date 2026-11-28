@@ -46,8 +46,6 @@ class BmtcRepository(
     }
 
     suspend fun searchVehicle(regNo: String): Result<List<VehicleItem>> = apiResult {
-        // Prefer the locally cached fleet (official app behavior); a successful
-        // empty answer from local filtering is authoritative.
         val localMatches = VehicleFleetCache.find(regNo)
         if (localMatches != null) return@apiResult localMatches
 
@@ -184,10 +182,6 @@ class BmtcRepository(
             }
         }
 
-    /**
-     * A 200 with an empty payload is the server's way of saying "nothing yet";
-     * retry a bounded number of times before reporting a genuine miss.
-     */
     private suspend fun <T> retryEmpty(
         retries: Int,
         firstDelayMs: Long,

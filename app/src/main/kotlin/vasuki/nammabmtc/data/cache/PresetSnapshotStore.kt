@@ -59,9 +59,7 @@ class PresetSnapshotStore(context: Context) {
         val tempFile = File(directory, "${snapshot.presetId}.tmp")
         val json = gson.toJson(snapshot)
         tempFile.writeText(json)
-        if (tempFile.renameTo(targetFile) || (targetFile.delete() && tempFile.renameTo(targetFile))) {
-            // written atomically
-        } else {
+        if (!tempFile.renameTo(targetFile) && (!targetFile.delete() || !tempFile.renameTo(targetFile))) {
             targetFile.writeText(json)
             tempFile.delete()
         }

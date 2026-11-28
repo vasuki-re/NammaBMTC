@@ -306,11 +306,6 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
         }
     }
 
-    /**
-     * Never guesses a stop: uses the explicit selection, otherwise requires an
-     * exact name match from the suggestions. Picking an arbitrary first result
-     * can silently plan a trip between the wrong stops.
-     */
     private suspend fun resolveStop(selected: StopSearchItem?, query: String): Result<StopSearchItem?> {
         val cleanQuery = query.trim()
         if (selected != null &&
