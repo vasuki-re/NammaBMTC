@@ -317,14 +317,12 @@ private fun JourneyOptionCard(
 ) {
     val firstLeg = legs.firstOrNull()
     val totalDuration = firstLeg?.totalDuration ?: firstLeg?.duration ?: "N/A"
-    val totalFare = legs.mapNotNull { it.approxFare }.sum()
     val isDirect = legs.size == 1
 
     ShadcnCard(modifier = Modifier.fillMaxWidth()) {
         Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -332,12 +330,6 @@ private fun JourneyOptionCard(
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = if (totalFare > 0.0) "Approx. Fare - Rs. ${totalFare.toInt()}" else "Fare: Standard",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
 
