@@ -1,0 +1,8 @@
+versionname:1.0
+versioncode:1
+link:https://github.com/vasuki-re/NammaBMTC/releases/download/v1.0/NammaBMTC-release.apk
+changelog:
+[Initial Release]
+- **Live Bus Tracking:** Real-time BMTC bus positions and route details.
+- **Offline Presets:** Cache frequent routes and compute ETA even when BMTC servers hang.
+- **Journey Planner:** Multi-route transit directions across Bengaluru.

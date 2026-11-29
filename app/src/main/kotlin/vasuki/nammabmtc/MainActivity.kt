@@ -41,6 +41,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,13 +70,17 @@ import vasuki.nammabmtc.ui.theme.NammaBmtcTheme
 import vasuki.nammabmtc.ui.theme.ThemeSelectionSheet
 import vasuki.nammabmtc.ui.tracking.VehicleTrackingScreen
 import vasuki.nammabmtc.ui.tracking.VehicleTrackingViewModel
-
+import vasuki.nammabmtc.data.updater.AppUpdateInfo
+import vasuki.nammabmtc.data.updater.AppUpdateRepository
+import vasuki.nammabmtc.ui.components.UpdateAvailableDialog
+import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
 
     private val themePrefsRepository by lazy { ThemePreferencesRepository(applicationContext) }
     private val presetsRepository by lazy { PresetsRepository(applicationContext) }
     private val snapshotStore by lazy { PresetSnapshotStore(applicationContext) }
     private val syncManager by lazy { PresetSyncManager(applicationContext, snapshotStore, presetsRepository) }
+    private val appUpdateRepository by lazy { AppUpdateRepository(applicationContext) }
     private val vehicleViewModel: VehicleTrackingViewModel by viewModels {
         object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -119,7 +124,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             val currentThemeMode by themePrefsRepository.themeMode.collectAsState()
             val useDynamicColor by themePrefsRepository.dynamicColor.collectAsState()
+            val checkUpdates by themePrefsRepository.checkUpdates.collectAsState()
             var showThemeSheet by remember { mutableStateOf(false) }
+            var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+
+            LaunchedEffect(checkUpdates) {
+                if (checkUpdates) {
+                    delay(1500L)
+                    val update = appUpdateRepository.checkForUpdate()
+                    if (update != null) {
+                        availableUpdate = update
+                    }
+                }
+            }
 
             NammaBmtcTheme(
                 themeMode = currentThemeMode,
@@ -139,7 +156,16 @@ class MainActivity : ComponentActivity() {
                         onThemeModeChange = { themePrefsRepository.setThemeMode(it) },
                         useDynamicColor = useDynamicColor,
                         onDynamicColorChange = { themePrefsRepository.setDynamicColor(it) },
+                        checkUpdates = checkUpdates,
+                        onCheckUpdatesChange = { themePrefsRepository.setCheckUpdates(it) },
                         onDismissRequest = { showThemeSheet = false }
+                    )
+                }
+
+                availableUpdate?.let { info ->
+                    UpdateAvailableDialog(
+                        updateInfo = info,
+                        onDismissRequest = { availableUpdate = null }
                     )
                 }
             }

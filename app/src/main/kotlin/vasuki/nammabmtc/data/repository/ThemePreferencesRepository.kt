@@ -20,12 +20,16 @@ class ThemePreferencesRepository(context: Context) {
         "dynamic_color",
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     )
+    private val initialCheckUpdates: Boolean = prefs.getBoolean("check_updates", true)
 
     private val _themeMode = MutableStateFlow(initialThemeMode)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     private val _dynamicColor = MutableStateFlow(initialDynamicColor)
     val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
+
+    private val _checkUpdates = MutableStateFlow(initialCheckUpdates)
+    val checkUpdates: StateFlow<Boolean> = _checkUpdates.asStateFlow()
 
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
@@ -35,5 +39,10 @@ class ThemePreferencesRepository(context: Context) {
     fun setDynamicColor(enabled: Boolean) {
         _dynamicColor.value = enabled
         prefs.edit().putBoolean("dynamic_color", enabled).apply()
+    }
+
+    fun setCheckUpdates(enabled: Boolean) {
+        _checkUpdates.value = enabled
+        prefs.edit().putBoolean("check_updates", enabled).apply()
     }
 }
