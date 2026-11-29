@@ -62,7 +62,7 @@ class BmtcRetryInterceptor : Interceptor {
 
     private companion object {
         const val MAX_RETRIES = 1
-        const val RETRY_BUDGET_MS = 8000L
+        const val RETRY_BUDGET_MS = 38000L
         const val BACKOFF_FIRST_MS = 500L
         const val BACKOFF_SECOND_MS = 1500L
         const val JITTER_MIN = 0.8

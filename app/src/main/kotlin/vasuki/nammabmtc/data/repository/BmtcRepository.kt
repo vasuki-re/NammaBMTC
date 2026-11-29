@@ -215,7 +215,7 @@ class BmtcRepository(
         private const val SEARCH_EMPTY_BACKOFF_MS = 500L
         private const val STOP_EMPTY_RETRIES = 1
         private const val STOP_EMPTY_BACKOFF_MS = 400L
-        private const val PLAN_EMPTY_RETRIES = 2
+        private const val PLAN_EMPTY_RETRIES = 0
         private const val PLAN_EMPTY_BACKOFF_MS = 500L
         private const val JITTER_MIN = 0.8
         private const val JITTER_SPAN = 0.4

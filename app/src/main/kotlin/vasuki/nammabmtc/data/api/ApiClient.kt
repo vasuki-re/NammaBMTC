@@ -41,12 +41,21 @@ object ApiClient {
 
     private val okHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val isHeavyPlanning = request.url.encodedPath.contains("TripPlannerMSMD")
+                val timeout = if (isHeavyPlanning) 35 else 10
+                chain.withConnectTimeout(8, TimeUnit.SECONDS)
+                    .withReadTimeout(timeout, TimeUnit.SECONDS)
+                    .withWriteTimeout(timeout, TimeUnit.SECONDS)
+                    .proceed(request)
+            }
             .addInterceptor(BmtcRetryInterceptor())
             .addInterceptor(BmtcHeaderInterceptor { deviceId })
             .addInterceptor(BmtcJsonUnquoteInterceptor())
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .writeTimeout(8, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
             .build()
     }
 
