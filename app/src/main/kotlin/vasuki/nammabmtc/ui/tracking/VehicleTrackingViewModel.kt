@@ -69,9 +69,9 @@ private data class TrackRequest(
 @OptIn(ExperimentalCoroutinesApi::class)
 class VehicleTrackingViewModel @JvmOverloads constructor(
     application: Application,
-    private val repository: BmtcRepository = BmtcRepository(),
-    private val snapshotStore: PresetSnapshotStore = PresetSnapshotStore(application),
-    private val presetsRepository: PresetsRepository = PresetsRepository(application)
+    private val repository: BmtcRepository = vasuki.nammabmtc.AppContainer.get(application).bmtcRepository,
+    private val snapshotStore: PresetSnapshotStore = vasuki.nammabmtc.AppContainer.get(application).snapshotStore,
+    private val presetsRepository: PresetsRepository = vasuki.nammabmtc.AppContainer.get(application).presetsRepository
 ) : AndroidViewModel(application) {
 
     private val recentRepo = RecentSearchesRepository(application)

@@ -6,23 +6,33 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import vasuki.nammabmtc.data.model.ActiveBusItem
-import vasuki.nammabmtc.data.model.RouteDetailsResponse
-import vasuki.nammabmtc.data.model.RouteDirectionData
-import vasuki.nammabmtc.data.model.RouteStopDetail
 import vasuki.nammabmtc.data.model.CachedRouteSnapshot
 import vasuki.nammabmtc.data.model.CachedVehicleSnapshot
 import vasuki.nammabmtc.data.model.PresetSnapshot
+import vasuki.nammabmtc.data.model.RouteDetailsResponse
+import vasuki.nammabmtc.data.model.RouteDirectionData
+import vasuki.nammabmtc.data.model.RouteStopDetail
 import java.io.File
+import java.util.Locale
 
 class PresetSnapshotStore(context: Context) {
 
-    private val directory = File(context.filesDir, "preset_snapshots").apply {
+    private data class CachedEntry(
+        val snapshot: PresetSnapshot,
+        val lastModified: Long,
+        val fileLength: Long
+    )
+
+    private val directory = File(context.applicationContext.filesDir, "preset_snapshots").apply {
         if (!exists()) mkdirs()
     }
     private val gson = Gson()
-    private val memoryCache = mutableMapOf<String, PresetSnapshot>()
+    private val storeMutex = Mutex()
+    private val memoryCache = mutableMapOf<String, CachedEntry>()
     private val _snapshotTimestamps = MutableStateFlow<Map<String, Long>>(emptyMap())
     val snapshotTimestamps: StateFlow<Map<String, Long>> = _snapshotTimestamps.asStateFlow()
 
@@ -37,13 +47,15 @@ class PresetSnapshotStore(context: Context) {
             if (file.isFile && file.name.endsWith(".json")) {
                 val id = file.name.removeSuffix(".json")
                 runCatching {
+                    val lastModified = file.lastModified()
+                    val length = file.length()
                     val json = file.readText()
                     val parsed = gson.fromJson(json, PresetSnapshot::class.java)
                     if (parsed != null) {
-                        memoryCache[id] = parsed
+                        memoryCache[id] = CachedEntry(parsed, lastModified, length)
                         map[id] = parsed.capturedAtMillis
                     } else {
-                        map[id] = file.lastModified()
+                        map[id] = lastModified
                     }
                 }.onFailure {
                     map[id] = file.lastModified()
@@ -54,35 +66,49 @@ class PresetSnapshotStore(context: Context) {
     }
 
     suspend fun saveSnapshot(snapshot: PresetSnapshot) = withContext(Dispatchers.IO) {
-        memoryCache[snapshot.presetId] = snapshot
-        val targetFile = File(directory, "${snapshot.presetId}.json")
-        val tempFile = File(directory, "${snapshot.presetId}.tmp")
-        val json = gson.toJson(snapshot)
-        tempFile.writeText(json)
-        if (!tempFile.renameTo(targetFile) && (!targetFile.delete() || !tempFile.renameTo(targetFile))) {
-            targetFile.writeText(json)
-            tempFile.delete()
+        storeMutex.withLock {
+            val targetFile = File(directory, "${snapshot.presetId}.json")
+            val tempFile = File(directory, "${snapshot.presetId}.tmp")
+            val json = gson.toJson(snapshot)
+            tempFile.writeText(json)
+            if (!tempFile.renameTo(targetFile) && (!targetFile.delete() || !tempFile.renameTo(targetFile))) {
+                targetFile.writeText(json)
+                tempFile.delete()
+            }
+            memoryCache[snapshot.presetId] = CachedEntry(
+                snapshot = snapshot,
+                lastModified = targetFile.lastModified(),
+                fileLength = targetFile.length()
+            )
+            val updated = _snapshotTimestamps.value.toMutableMap()
+            updated[snapshot.presetId] = snapshot.capturedAtMillis
+            _snapshotTimestamps.value = updated
         }
-        val updated = _snapshotTimestamps.value.toMutableMap()
-        updated[snapshot.presetId] = snapshot.capturedAtMillis
-        _snapshotTimestamps.value = updated
     }
 
     suspend fun getSnapshot(presetId: String): PresetSnapshot? = withContext(Dispatchers.IO) {
+        storeMutex.withLock {
+            getSnapshotLocked(presetId)
+        }
+    }
+
+    private fun getSnapshotLocked(presetId: String): PresetSnapshot? {
         val file = File(directory, "$presetId.json")
         if (!file.exists()) {
             memoryCache.remove(presetId)
-            return@withContext null
+            return null
         }
+        val lastModified = file.lastModified()
+        val fileLength = file.length()
         val cached = memoryCache[presetId]
-        if (cached != null && file.lastModified() <= cached.capturedAtMillis) {
-            return@withContext cached
+        if (cached != null && cached.lastModified == lastModified && cached.fileLength == fileLength) {
+            return cached.snapshot
         }
-        runCatching {
+        return runCatching {
             val json = file.readText()
             val parsed = gson.fromJson(json, PresetSnapshot::class.java)
             if (parsed != null) {
-                memoryCache[presetId] = parsed
+                memoryCache[presetId] = CachedEntry(parsed, file.lastModified(), file.length())
             }
             parsed
         }.getOrNull()
@@ -165,7 +191,7 @@ class PresetSnapshotStore(context: Context) {
     }
 
     private fun normalizeRouteKey(input: String): String =
-        input.trim().uppercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
+        input.trim().uppercase(Locale.ROOT).filter { it.isLetterOrDigit() }
 
     private fun hasStops(route: CachedRouteSnapshot): Boolean {
         val upStops = route.routeDetails.up?.stops.orEmpty()
@@ -199,16 +225,16 @@ class PresetSnapshotStore(context: Context) {
         result
     }
 
-    private suspend fun loadAllSnapshots(): List<PresetSnapshot> {
-        val files = directory.listFiles() ?: return emptyList()
+    private suspend fun loadAllSnapshots(): List<PresetSnapshot> = storeMutex.withLock {
+        val files = directory.listFiles() ?: return@withLock emptyList()
         val list = mutableListOf<PresetSnapshot>()
         for (file in files) {
             if (!file.isFile || !file.name.endsWith(".json")) continue
             val id = file.name.removeSuffix(".json")
-            val snapshot = getSnapshot(id)
+            val snapshot = getSnapshotLocked(id)
             if (snapshot != null) list.add(snapshot)
         }
-        return list
+        list.sortedByDescending { it.capturedAtMillis }
     }
 
     private fun extractSyntheticRoute(vehicle: CachedVehicleSnapshot): CachedRouteSnapshot? {
@@ -266,11 +292,13 @@ class PresetSnapshotStore(context: Context) {
     }
 
     suspend fun deleteSnapshot(presetId: String) = withContext(Dispatchers.IO) {
-        memoryCache.remove(presetId)
-        val file = File(directory, "$presetId.json")
-        if (file.exists()) file.delete()
-        val updated = _snapshotTimestamps.value.toMutableMap()
-        updated.remove(presetId)
-        _snapshotTimestamps.value = updated
+        storeMutex.withLock {
+            memoryCache.remove(presetId)
+            val file = File(directory, "$presetId.json")
+            if (file.exists()) file.delete()
+            val updated = _snapshotTimestamps.value.toMutableMap()
+            updated.remove(presetId)
+            _snapshotTimestamps.value = updated
+        }
     }
 }

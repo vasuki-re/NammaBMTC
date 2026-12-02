@@ -37,8 +37,8 @@ data class JourneyPlannerUiState(
 
 class JourneyPlannerViewModel @JvmOverloads constructor(
     application: Application,
-    private val repository: BmtcRepository = BmtcRepository(),
-    private val presetsRepository: PresetsRepository = PresetsRepository(application)
+    private val repository: BmtcRepository = vasuki.nammabmtc.AppContainer.get(application).bmtcRepository,
+    private val presetsRepository: PresetsRepository = vasuki.nammabmtc.AppContainer.get(application).presetsRepository
 ) : AndroidViewModel(application) {
 
     private val recentRepo = RecentSearchesRepository(application)

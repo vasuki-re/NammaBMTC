@@ -5,19 +5,26 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import vasuki.nammabmtc.data.cache.PresetSnapshotStore
+import vasuki.nammabmtc.data.sync.PrefetchRunStatus
 import vasuki.nammabmtc.data.sync.PresetSyncManager
+import vasuki.nammabmtc.data.sync.SyncScheduleState
 import vasuki.nammabmtc.data.model.PresetItem
 import vasuki.nammabmtc.data.model.PresetRoute
 import vasuki.nammabmtc.data.model.RouteSearchItem
 import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.data.repository.BmtcRepository
 import vasuki.nammabmtc.data.repository.PresetsRepository
+import java.util.Calendar
 import java.util.UUID
-
 data class PresetEditUiState(
     val editingId: String? = null,
     val name: String = "",
@@ -50,15 +57,52 @@ class PresetsViewModel(
 
     val scheduledPresetIds: StateFlow<Set<String>> =
         syncManager?.scheduledPresetIds ?: MutableStateFlow(emptySet())
+
+    val scheduleState: StateFlow<SyncScheduleState> =
+        syncManager?.scheduleState ?: MutableStateFlow(SyncScheduleState())
+
+    val lastRunStatus: StateFlow<PrefetchRunStatus> =
+        syncManager?.lastRunStatus ?: MutableStateFlow(PrefetchRunStatus())
+
+    val isImmediateSyncRunning: StateFlow<Boolean> =
+        syncManager?.immediateSyncRunningFlow?.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = false
+        ) ?: MutableStateFlow(false)
+
+    private val _syncMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val syncMessages: SharedFlow<String> = _syncMessages.asSharedFlow()
+
+    fun hasPrefetchTargets(preset: PresetItem): Boolean =
+        syncManager?.hasPrefetchTargets(preset) ?: (preset.routes.isNotEmpty() || preset.vehicles.isNotEmpty())
+
     fun downloadPreset(preset: PresetItem) {
+        if (!hasPrefetchTargets(preset)) {
+            _syncMessages.tryEmit("Add a route or bus to download an offline snapshot")
+            return
+        }
         viewModelScope.launch {
-            syncManager?.downloadPreset(preset)
+            val result = syncManager?.downloadPreset(preset)
+            if (result != null && result.isFailure) {
+                _syncMessages.tryEmit("Could not refresh ${preset.name}. Check connection.")
+            }
         }
     }
 
     fun syncAllPinnedPresets() {
+        val targets = presets.value.filter { it.pinned && hasPrefetchTargets(it) }
+        if (targets.isEmpty()) {
+            _syncMessages.tryEmit("Pin a preset with routes or buses to sync")
+            return
+        }
         viewModelScope.launch {
-            syncManager?.syncPinnedPresets()
+            val synced = syncManager?.syncPinnedPresets() ?: 0
+            if (synced == 0) {
+                _syncMessages.tryEmit("Unable to reach BMTC servers")
+            } else {
+                _syncMessages.tryEmit("Synced $synced pinned preset${if (synced == 1) "" else "s"}")
+            }
         }
     }
 
@@ -75,7 +119,23 @@ class PresetsViewModel(
     fun setSchedule(enabled: Boolean, hour: Int, minute: Int, presetIds: Set<String>? = null) {
         syncManager?.setSchedule(enabled, hour, minute, presetIds)
     }
+
     fun getNextRunDelayMillis(): Long? = syncManager?.getNextRunDelayMillis()
+
+    fun computeNextRunDelayMillis(hour: Int, minute: Int): Long {
+        syncManager?.let { return it.computeNextRunDelayMillis(hour, minute) }
+        val now = Calendar.getInstance()
+        val target = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= now.timeInMillis) {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+        return (target.timeInMillis - now.timeInMillis).coerceAtLeast(0L)
+    }
 
     fun triggerImmediateSync() {
         syncManager?.triggerImmediateSync()
@@ -88,7 +148,6 @@ class PresetsViewModel(
     }
 
     val presets: StateFlow<List<PresetItem>> = presetsRepository.presets
-
     private val _editState = MutableStateFlow<PresetEditUiState?>(null)
     val editState: StateFlow<PresetEditUiState?> = _editState.asStateFlow()
 
@@ -290,20 +349,24 @@ class PresetsViewModel(
         val origin = state.originQuery.trim()
         val destination = state.destinationQuery.trim()
         val hasJourney = origin.isNotEmpty() && destination.isNotEmpty()
-        val createdAt = state.editingId
-            ?.let { id -> presets.value.firstOrNull { it.id == id }?.createdAt }
-            ?: System.currentTimeMillis()
-        presetsRepository.upsert(
-            PresetItem(
-                id = state.editingId ?: UUID.randomUUID().toString(),
-                name = name,
-                createdAt = createdAt,
-                originName = if (hasJourney) origin else null,
-                destinationName = if (hasJourney) destination else null,
-                routes = state.selectedRoutes,
-                vehicles = state.selectedVehicles
-            )
+        val existing = state.editingId?.let { id -> presets.value.firstOrNull { it.id == id } }
+        val createdAt = existing?.createdAt ?: System.currentTimeMillis()
+        val presetId = state.editingId ?: UUID.randomUUID().toString()
+        val item = PresetItem(
+            id = presetId,
+            name = name,
+            createdAt = createdAt,
+            originName = if (hasJourney) origin else null,
+            destinationName = if (hasJourney) destination else null,
+            routes = state.selectedRoutes,
+            vehicles = state.selectedVehicles,
+            pinned = existing?.pinned ?: false,
+            collapsed = existing?.collapsed ?: false
         )
+        presetsRepository.upsert(item)
+        if (!hasPrefetchTargets(item)) {
+            syncManager?.removeScheduledPresetId(presetId)
+        }
         originSearchJob?.cancel()
         destinationSearchJob?.cancel()
         routeSearchJob?.cancel()
