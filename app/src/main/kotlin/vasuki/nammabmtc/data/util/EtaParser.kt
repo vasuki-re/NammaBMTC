@@ -50,6 +50,18 @@ object EtaParser {
         return parseEtaToArrivalMillis(actualArrivalTime, baseTimeMillis)
     }
 
+    fun parseRefreshTimestampMillis(refreshOn: String?): Long? {
+        if (refreshOn.isNullOrBlank()) return null
+        val trimmed = refreshOn.trim()
+        val patterns = arrayOf("dd-MM-yyyy HH:mm:ss", "yyyy-MM-dd HH:mm:ss")
+        for (pattern in patterns) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }.parse(trimmed)?.time
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return null
+    }
     fun distanceMeters(p1: LatLng, p2: LatLng): Double {
         val earthRadius = 6371000.0
         val dLat = Math.toRadians(p2.latitude - p1.latitude)

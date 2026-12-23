@@ -4,11 +4,14 @@ import android.content.Context
 import vasuki.nammabmtc.data.cache.PresetSnapshotStore
 import vasuki.nammabmtc.data.repository.BmtcRepository
 import vasuki.nammabmtc.data.repository.PresetsRepository
+import vasuki.nammabmtc.data.repository.ThemePreferencesRepository
+import vasuki.nammabmtc.data.stalker.StalkerManager
 import vasuki.nammabmtc.data.sync.PresetSyncManager
 
 class AppContainer private constructor(context: Context) {
     private val appContext = context.applicationContext
 
+    val themePreferencesRepository: ThemePreferencesRepository = ThemePreferencesRepository(appContext)
     val bmtcRepository: BmtcRepository = BmtcRepository()
     val presetsRepository: PresetsRepository = PresetsRepository(appContext)
     val snapshotStore: PresetSnapshotStore = PresetSnapshotStore(appContext)
@@ -17,6 +20,10 @@ class AppContainer private constructor(context: Context) {
         snapshotStore = snapshotStore,
         presetsRepository = presetsRepository,
         bmtcRepository = bmtcRepository
+    )
+    val stalkerManager: StalkerManager = StalkerManager(
+        context = appContext,
+        themePreferencesRepository = themePreferencesRepository
     )
 
     companion object {

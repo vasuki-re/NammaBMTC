@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,6 +59,10 @@ import androidx.compose.ui.unit.sp
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.delay
 import vasuki.nammabmtc.data.model.ActiveBusItem
+import vasuki.nammabmtc.data.stalker.StalkerState
+import vasuki.nammabmtc.data.stalker.StalkerStopOption
+import vasuki.nammabmtc.data.stalker.StalkerTarget
+import vasuki.nammabmtc.domain.StalkerEvaluator
 import vasuki.nammabmtc.ui.components.ShadcnBadge
 import vasuki.nammabmtc.ui.components.ShadcnButton
 import vasuki.nammabmtc.ui.components.ShadcnButtonVariant
@@ -69,20 +74,35 @@ import vasuki.nammabmtc.ui.components.ShadcnRefreshIconButton
 import vasuki.nammabmtc.ui.components.ShadcnSegmentedControl
 import vasuki.nammabmtc.ui.map.BusMapView
 import vasuki.nammabmtc.ui.map.MapMarkerData
+import vasuki.nammabmtc.ui.stalker.ActiveStalkerBanner
+import vasuki.nammabmtc.ui.stalker.StalkActionPill
+import vasuki.nammabmtc.ui.stalker.StalkerSetupSheet
 @Composable
 fun RouteTrackingScreen(
     viewModel: RouteTrackingViewModel,
     onTrackVehicle: (String) -> Unit,
+    stalkerEnabled: Boolean = false,
+    stalkerState: StalkerState = StalkerState(),
+    onStartRouteStalker: (
+        routeNo: String,
+        routeParentId: Int,
+        direction: Int,
+        routeId: Int?,
+        targetStop: StalkerStopOption,
+        alertOnEveryStop: Boolean
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onStopStalker: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var viewMode by remember { mutableIntStateOf(1) }
+    var showStalkerSheet by remember { mutableStateOf(false) }
+    var preselectedStopIndex by remember { mutableStateOf<Int?>(null) }
     BackHandler(enabled = state.selectedBus != null) {
         viewModel.clearSelectedBus()
     }
-
     BackHandler(enabled = state.selectedBus == null && (state.routeDetails != null || state.matchedRoutes.isNotEmpty())) {
         viewModel.resetSearch()
     }
@@ -252,7 +272,8 @@ fun RouteTrackingScreen(
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.ExtraBold,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         if (state.isOfflineSnapshot) {
@@ -315,17 +336,53 @@ fun RouteTrackingScreen(
                             }
                         }
 
-                        RouteFreshnessLabel(
-                            isOfflineSnapshot = state.isOfflineSnapshot,
-                            lastCheckedAtMillis = state.lastCheckedAtMillis,
-                            refreshError = state.refreshError,
-                            onRetry = viewModel::refreshRoute
-                        )
+                        val canShowStalk = stalkerEnabled && state.stops.isNotEmpty() && state.selectedRoute?.routeParentId != null
+                        val hasFooterContent = canShowStalk || state.isOfflineSnapshot || state.lastCheckedAtMillis != null || state.refreshError != null
+                        if (hasFooterContent) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 52.dp, top = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    RouteFreshnessLabel(
+                                        isOfflineSnapshot = state.isOfflineSnapshot,
+                                        lastCheckedAtMillis = state.lastCheckedAtMillis,
+                                        refreshError = state.refreshError,
+                                        onRetry = viewModel::refreshRoute
+                                    )
+                                }
+                                if (canShowStalk) {
+                                    val isCurrentRouteStalked = stalkerState.isActive &&
+                                        (stalkerState.target as? StalkerTarget.Route)?.let {
+                                            it.routeParentId == state.selectedRoute?.routeParentId &&
+                                                it.direction == state.selectedDirection
+                                        } == true
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    StalkActionPill(
+                                        isStalking = isCurrentRouteStalked,
+                                        onClick = {
+                                            preselectedStopIndex = null
+                                            showStalkerSheet = true
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                if (stalkerEnabled && stalkerState.isActive) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ActiveStalkerBanner(
+                        stalkerState = stalkerState,
+                        onStop = onStopStalker
+                    )
+                }
 
+                Spacer(modifier = Modifier.height(8.dp))
                 ShadcnSegmentedControl(
                     items = listOf("List View", "Map View"),
                     selectedIndex = viewMode,
@@ -473,34 +530,14 @@ fun RouteTrackingScreen(
                         emptyMap<Int, List<ActiveBusItem>>()
                     } else {
                         val map = mutableMapOf<Int, MutableList<ActiveBusItem>>()
-                        val validStops = state.stops.mapIndexedNotNull { index, stop ->
-                            val lat = stop.centerLat
-                            val lon = stop.centerLong
-                            if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
-                                Triple(index, lat, lon)
-                            } else null
-                        }
-
-                        if (validStops.isNotEmpty()) {
-                            state.activeBuses.forEach { bus ->
-                                val bLat = bus.centerLat
-                                val bLon = bus.centerLong
-                                if (bLat != null && bLon != null && bLat in 11.0..15.5 && bLon in 75.0..80.0) {
-                                    var closestStopIndex = -1
-                                    var minDistanceSq = Double.MAX_VALUE
-                                    for (stop in validStops) {
-                                        val dLat = bLat - stop.second
-                                        val dLon = bLon - stop.third
-                                        val dSq = dLat * dLat + dLon * dLon
-                                        if (dSq < minDistanceSq) {
-                                            minDistanceSq = dSq
-                                            closestStopIndex = stop.first
-                                        }
-                                    }
-                                    if (closestStopIndex != -1) {
-                                        map.getOrPut(closestStopIndex) { mutableListOf() }.add(bus)
-                                    }
-                                }
+                        state.activeBuses.forEach { bus ->
+                            val closestStopIndex = StalkerEvaluator.findClosestRouteStopIndex(
+                                stops = state.stops,
+                                lat = bus.centerLat,
+                                lon = bus.centerLong
+                            )
+                            if (closestStopIndex != -1) {
+                                map.getOrPut(closestStopIndex) { mutableListOf() }.add(bus)
                             }
                         }
                         map
@@ -541,21 +578,28 @@ fun RouteTrackingScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                     item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Route Stops (${state.stops.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            ShadcnBadge(
-                                text = "${state.activeBuses.size} Active Buses"
-                            )
+                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Route Stops (${state.stops.size})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                ShadcnBadge(
+                                    text = "${state.activeBuses.size} Active Buses"
+                                )
+                            }
+                            if (stalkerEnabled && state.selectedRoute?.routeParentId != null) {
+                                Text(
+                                    text = "Tap any stop to stalk this route",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                     }
@@ -563,10 +607,27 @@ fun RouteTrackingScreen(
                     itemsIndexed(state.stops) { index, stop ->
                         val busesAtStop = stopBusesMap[index].orEmpty()
                         val hasBus = busesAtStop.isNotEmpty()
+                        val activeRouteTarget = stalkerState.target as? StalkerTarget.Route
+                        val isStalkTarget = stalkerState.isActive &&
+                            activeRouteTarget != null &&
+                            activeRouteTarget.routeParentId == state.selectedRoute?.routeParentId &&
+                            activeRouteTarget.direction == state.selectedDirection &&
+                            activeRouteTarget.targetStopIndex == index
 
+                        val canStalkStop = stalkerEnabled && state.selectedRoute?.routeParentId != null
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(
+                                    if (canStalkStop) {
+                                        Modifier.clickable {
+                                            preselectedStopIndex = index
+                                            showStalkerSheet = true
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -603,21 +664,33 @@ fun RouteTrackingScreen(
                             Spacer(modifier = Modifier.width(10.dp))
 
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stop.stationName.orEmpty(),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (hasBus) FontWeight.Bold else FontWeight.Normal
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = stop.stationName.orEmpty(),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (hasBus || isStalkTarget) FontWeight.Bold else FontWeight.Normal,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (isStalkTarget) {
+                                        ShadcnBadge(
+                                            text = "TARGET",
+                                            backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            borderColor = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "Stop ${index + 1}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-
                             if (hasBus) {
                                 Column(
-                                    horizontalAlignment = Alignment.End,
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     busesAtStop.forEach { matchingBus ->
@@ -637,6 +710,34 @@ fun RouteTrackingScreen(
                         Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                     }
                 }
+                }
+            }
+
+            if (showStalkerSheet) {
+                val parentId = state.selectedRoute?.routeParentId
+                val routeNo = state.selectedRoute?.routeNo ?: state.searchQuery
+                if (parentId != null && state.stops.isNotEmpty()) {
+                    val options = remember(state.stops) {
+                        StalkerStopOption.fromRouteDetails(state.stops)
+                    }
+                    StalkerSetupSheet(
+                        title = "Stalk Route $routeNo",
+                        subtitle = "$originName → $destName",
+                        stops = options,
+                        initialSelectedIndex = preselectedStopIndex,
+                        onStartStalking = { targetStop, alertEveryStop ->
+                            showStalkerSheet = false
+                            onStartRouteStalker(
+                                routeNo,
+                                parentId,
+                                state.selectedDirection,
+                                state.stops.firstOrNull()?.routeId,
+                                targetStop,
+                                alertEveryStop
+                            )
+                        },
+                        onDismiss = { showStalkerSheet = false }
+                    )
                 }
             }
         }
@@ -669,9 +770,7 @@ private fun RouteFreshnessLabel(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 52.dp, top = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (!statusText.isNullOrEmpty()) {

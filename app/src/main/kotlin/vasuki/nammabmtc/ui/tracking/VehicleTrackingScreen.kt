@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.android.gms.maps.model.LatLng
@@ -69,15 +71,32 @@ import vasuki.nammabmtc.ui.components.ShadcnCard
 import vasuki.nammabmtc.ui.components.ShadcnEmptyState
 import vasuki.nammabmtc.ui.components.ShadcnInput
 import vasuki.nammabmtc.ui.components.ShadcnLoading
+import vasuki.nammabmtc.data.stalker.StalkerState
+import vasuki.nammabmtc.data.stalker.StalkerStopOption
+import vasuki.nammabmtc.data.stalker.StalkerTarget
+import vasuki.nammabmtc.domain.StalkerEvaluator
 import vasuki.nammabmtc.ui.components.ShadcnRefreshIconButton
 import vasuki.nammabmtc.ui.components.ShadcnSegmentedControl
 import vasuki.nammabmtc.ui.map.BusMapView
 import vasuki.nammabmtc.ui.map.MapMarkerData
+import vasuki.nammabmtc.ui.stalker.ActiveStalkerBanner
+import vasuki.nammabmtc.ui.stalker.StalkActionPill
+import vasuki.nammabmtc.ui.stalker.StalkerSetupSheet
 import vasuki.nammabmtc.ui.theme.Amber600
 
 @Composable
 fun VehicleTrackingScreen(
     viewModel: VehicleTrackingViewModel,
+    stalkerEnabled: Boolean = false,
+    stalkerState: StalkerState = StalkerState(),
+    onStartVehicleStalker: (
+        vehicleId: Int,
+        vehicleRegNo: String,
+        routeNo: String?,
+        targetStop: StalkerStopOption,
+        alertOnEveryStop: Boolean
+    ) -> Unit = { _, _, _, _, _ -> },
+    onStopStalker: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -86,6 +105,8 @@ fun VehicleTrackingScreen(
     val focusManager = LocalFocusManager.current
     var viewMode by remember { mutableIntStateOf(1) }
     var recenterSignal by remember { mutableIntStateOf(0) }
+    var showStalkerSheet by remember { mutableStateOf(false) }
+    var preselectedStopIndex by remember { mutableStateOf<Int?>(null) }
     val live = state.liveLocation
 
     LifecycleResumeEffect(Unit) {
@@ -334,7 +355,10 @@ fun VehicleTrackingScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 IconButton(
                                     onClick = { viewModel.resetSearch() },
                                     modifier = Modifier.size(40.dp)
@@ -356,9 +380,13 @@ fun VehicleTrackingScreen(
                                 Text(
                                     text = live?.vehicleNumber ?: state.selectedVehicle?.vehicleRegNo ?: state.searchQuery,
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                             }
+                            Spacer(modifier = Modifier.width(8.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -489,17 +517,40 @@ fun VehicleTrackingScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            ShadcnRefreshIconButton(
-                                isRefreshing = state.isRefreshing,
-                                onClick = viewModel::refreshNow,
-                                contentDescription = "Refresh vehicle location"
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (stalkerEnabled && !state.isSimulated && state.routeStops.isNotEmpty() && state.selectedVehicle?.vehicleId != null) {
+                                    val isCurrentVehicleStalked = stalkerState.isActive &&
+                                        (stalkerState.target as? StalkerTarget.Vehicle)?.vehicleId == state.selectedVehicle?.vehicleId
+                                    StalkActionPill(
+                                        isStalking = isCurrentVehicleStalked,
+                                        onClick = {
+                                            preselectedStopIndex = null
+                                            showStalkerSheet = true
+                                        }
+                                    )
+                                }
+                                ShadcnRefreshIconButton(
+                                    isRefreshing = state.isRefreshing,
+                                    onClick = viewModel::refreshNow,
+                                    contentDescription = "Refresh vehicle location"
+                                )
+                            }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                if (stalkerEnabled && stalkerState.isActive) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ActiveStalkerBanner(
+                        stalkerState = stalkerState,
+                        onStop = onStopStalker
+                    )
+                }
 
+                Spacer(modifier = Modifier.height(8.dp))
                 ShadcnSegmentedControl(
                     items = listOf("List View", "Map View"),
                     selectedIndex = viewMode,
@@ -598,38 +649,15 @@ fun VehicleTrackingScreen(
                         }
                     }
                 } else {
-                    val currentStopIndex = remember(state.routeStops, live?.latitude, live?.longitude) {
-                        if (state.routeStops.isEmpty()) return@remember -1
-
-                    val busLat = live?.latitude
-                    val busLon = live?.longitude
-                    if (busLat != null && busLon != null && busLat in 11.0..15.5 && busLon in 75.0..80.0) {
-                        var closestIndex = -1
-                        var minDistanceSq = Double.MAX_VALUE
-                        state.routeStops.forEachIndexed { index, stop ->
-                            val sLat = stop.latitude
-                            val sLon = stop.longitude
-                            if (sLat != null && sLon != null && sLat in 11.0..15.5 && sLon in 75.0..80.0) {
-                                val dLat = sLat - busLat
-                                val dLon = sLon - busLon
-                                val distSq = dLat * dLat + dLon * dLon
-                                if (distSq < minDistanceSq) {
-                                    minDistanceSq = distSq
-                                    closestIndex = index
-                                }
-                            }
-                        }
-                        if (closestIndex != -1) {
-                            return@remember closestIndex
-                        }
+                    val currentStopIndex = remember(
+                        state.routeStops,
+                        live?.latitude,
+                        live?.longitude,
+                        live?.nextStop,
+                        live?.previousStop
+                    ) {
+                        StalkerEvaluator.resolveVehicleStopIndex(state.routeStops, live)
                     }
-
-                    val firstUpcoming = state.routeStops.indexOfFirst {
-                        it.actualArrivalTime.isNullOrBlank() || it.actualArrivalTime == "N/A"
-                    }
-                    if (firstUpcoming != -1) firstUpcoming else -1
-                }
-
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -637,13 +665,40 @@ fun VehicleTrackingScreen(
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    val canStalkStops = stalkerEnabled && !state.isSimulated && state.selectedVehicle?.vehicleId != null
+                    if (canStalkStops) {
+                        item {
+                            Text(
+                                text = "Tap any stop to set a stalk alert",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                            Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        }
+                    }
                     itemsIndexed(state.routeStops) { index, stop ->
                         val isCurrent = currentStopIndex != -1 && index == currentStopIndex
                         val isPassed = currentStopIndex != -1 && index < currentStopIndex
+                        val activeVehicleTarget = stalkerState.target as? StalkerTarget.Vehicle
+                        val isStalkTarget = stalkerState.isActive &&
+                            activeVehicleTarget != null &&
+                            activeVehicleTarget.vehicleId == state.selectedVehicle?.vehicleId &&
+                            activeVehicleTarget.targetStopIndex == index
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(
+                                    if (canStalkStops) {
+                                        Modifier.clickable {
+                                            preselectedStopIndex = index
+                                            showStalkerSheet = true
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -654,7 +709,6 @@ fun VehicleTrackingScreen(
                                 if (isCurrent) {
                                     Box(
                                         modifier = Modifier
-                                            .size(28.dp)
                                             .clip(CircleShape)
                                             .background(MaterialTheme.colorScheme.primary),
                                         contentAlignment = Alignment.Center
@@ -704,13 +758,23 @@ fun VehicleTrackingScreen(
                                     Text(
                                         text = stop.stationName.orEmpty(),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isPassed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                                        fontWeight = if (isCurrent || isStalkTarget) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isPassed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
 
                                     if (isCurrent) {
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         ShadcnBadge(
                                             text = "CURRENT BUS LOCATION"
+                                        )
+                                    } else if (isStalkTarget) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        ShadcnBadge(
+                                            text = "TARGET",
+                                            backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            borderColor = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                 }
@@ -724,10 +788,47 @@ fun VehicleTrackingScreen(
                                 }
                             }
                         }
-
                         Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                     }
                 }
+                }
+            }
+
+            if (showStalkerSheet) {
+                val vehicle = state.selectedVehicle
+                val vId = vehicle?.vehicleId
+                if (vId != null && state.routeStops.isNotEmpty()) {
+                    val regNo = live?.vehicleNumber ?: vehicle.vehicleRegNo ?: state.searchQuery
+                    val displayRoute = live?.routeNo ?: state.routeStops.firstOrNull()?.routeNo
+                    val currentStopIdx = remember(
+                        state.routeStops,
+                        live?.latitude,
+                        live?.longitude,
+                        live?.nextStop,
+                        live?.previousStop
+                    ) {
+                        StalkerEvaluator.resolveVehicleStopIndex(state.routeStops, live)
+                    }
+                    val options = remember(state.routeStops, currentStopIdx) {
+                        StalkerStopOption.fromVehicleStops(state.routeStops, currentStopIdx)
+                    }
+                    StalkerSetupSheet(
+                        title = "Stalk $regNo",
+                        subtitle = displayRoute?.let { "Route $it" } ?: "$originStation → $destStation",
+                        stops = options,
+                        initialSelectedIndex = preselectedStopIndex,
+                        onStartStalking = { targetStop, alertEveryStop ->
+                            showStalkerSheet = false
+                            onStartVehicleStalker(
+                                vId,
+                                regNo,
+                                displayRoute,
+                                targetStop,
+                                alertEveryStop
+                            )
+                        },
+                        onDismiss = { showStalkerSheet = false }
+                    )
                 }
             }
         }

@@ -84,5 +84,11 @@ data class RouteStopItem(
     @SerializedName("laststop")
     val lastStop: String? = null,
     @SerializedName("nextstop")
-    val nextStop: String? = null
+    val nextStop: String? = null,
+    @SerializedName("stopstatus")
+    val stopStatus: Int? = null,
+    @SerializedName("stopstatus_distance")
+    val stopStatusDistance: Double? = null,
+    @SerializedName("lastetaupdated")
+    val lastEtaUpdated: String? = null
 )

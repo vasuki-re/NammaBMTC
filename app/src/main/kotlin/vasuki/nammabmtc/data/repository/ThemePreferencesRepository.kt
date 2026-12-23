@@ -21,6 +21,8 @@ class ThemePreferencesRepository(context: Context) {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     )
     private val initialCheckUpdates: Boolean = prefs.getBoolean("check_updates", true)
+    private val initialStalkerEnabled: Boolean = prefs.getBoolean("stalker_enabled", false)
+    private val initialStalkerDisclaimerAccepted: Boolean = prefs.getBoolean("stalker_disclaimer_accepted", false)
 
     private val _themeMode = MutableStateFlow(initialThemeMode)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
@@ -30,6 +32,12 @@ class ThemePreferencesRepository(context: Context) {
 
     private val _checkUpdates = MutableStateFlow(initialCheckUpdates)
     val checkUpdates: StateFlow<Boolean> = _checkUpdates.asStateFlow()
+
+    private val _stalkerEnabled = MutableStateFlow(initialStalkerEnabled)
+    val stalkerEnabled: StateFlow<Boolean> = _stalkerEnabled.asStateFlow()
+
+    private val _stalkerDisclaimerAccepted = MutableStateFlow(initialStalkerDisclaimerAccepted)
+    val stalkerDisclaimerAccepted: StateFlow<Boolean> = _stalkerDisclaimerAccepted.asStateFlow()
 
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
@@ -44,5 +52,15 @@ class ThemePreferencesRepository(context: Context) {
     fun setCheckUpdates(enabled: Boolean) {
         _checkUpdates.value = enabled
         prefs.edit().putBoolean("check_updates", enabled).apply()
+    }
+
+    fun setStalkerEnabled(enabled: Boolean) {
+        _stalkerEnabled.value = enabled
+        prefs.edit().putBoolean("stalker_enabled", enabled).apply()
+    }
+
+    fun markStalkerDisclaimerAccepted() {
+        _stalkerDisclaimerAccepted.value = true
+        prefs.edit().putBoolean("stalker_disclaimer_accepted", true).apply()
     }
 }

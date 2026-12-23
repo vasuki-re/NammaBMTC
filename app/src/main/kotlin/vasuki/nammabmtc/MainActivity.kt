@@ -1,5 +1,5 @@
 package vasuki.nammabmtc
-
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -56,7 +56,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import vasuki.nammabmtc.data.model.RouteSearchItem
-import vasuki.nammabmtc.data.repository.ThemePreferencesRepository
+import vasuki.nammabmtc.data.stalker.StalkerMode
+import vasuki.nammabmtc.data.stalker.StalkerNotificationHelper
+import vasuki.nammabmtc.data.stalker.StalkerState
+import vasuki.nammabmtc.data.stalker.StalkerStopOption
 import vasuki.nammabmtc.ui.planner.JourneyPlannerScreen
 import vasuki.nammabmtc.ui.planner.JourneyPlannerViewModel
 import vasuki.nammabmtc.ui.presets.PresetsScreen
@@ -73,13 +76,15 @@ import vasuki.nammabmtc.ui.components.UpdateAvailableDialog
 import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
 
-    private val themePrefsRepository by lazy { ThemePreferencesRepository(applicationContext) }
     private val container by lazy { AppContainer.get(applicationContext) }
+    private val themePrefsRepository by lazy { container.themePreferencesRepository }
     private val presetsRepository by lazy { container.presetsRepository }
     private val snapshotStore by lazy { container.snapshotStore }
     private val syncManager by lazy { container.syncManager }
     private val bmtcRepository by lazy { container.bmtcRepository }
+    private val stalkerManager by lazy { container.stalkerManager }
     private val appUpdateRepository by lazy { AppUpdateRepository(applicationContext) }
+    private var pendingStalkerIntent by mutableStateOf<Intent?>(null)
     private val vehicleViewModel: VehicleTrackingViewModel by viewModels {
         object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -88,7 +93,8 @@ class MainActivity : ComponentActivity() {
                     application = application,
                     repository = bmtcRepository,
                     snapshotStore = snapshotStore,
-                    presetsRepository = presetsRepository
+                    presetsRepository = presetsRepository,
+                    stalkerManager = stalkerManager
                 ) as T
             }
         }
@@ -101,7 +107,8 @@ class MainActivity : ComponentActivity() {
                     application = application,
                     repository = bmtcRepository,
                     snapshotStore = snapshotStore,
-                    presetsRepository = presetsRepository
+                    presetsRepository = presetsRepository,
+                    stalkerManager = stalkerManager
                 ) as T
             }
         }
@@ -134,11 +141,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingStalkerIntent = intent
         enableEdgeToEdge()
         setContent {
             val currentThemeMode by themePrefsRepository.themeMode.collectAsState()
             val useDynamicColor by themePrefsRepository.dynamicColor.collectAsState()
             val checkUpdates by themePrefsRepository.checkUpdates.collectAsState()
+            val stalkerEnabled by themePrefsRepository.stalkerEnabled.collectAsState()
+            val stalkerDisclaimerAccepted by themePrefsRepository.stalkerDisclaimerAccepted.collectAsState()
+            val stalkerState by stalkerManager.state.collectAsState()
             var showThemeSheet by remember { mutableStateOf(false) }
             var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
 
@@ -161,6 +172,38 @@ class MainActivity : ComponentActivity() {
                     routeViewModel = routeViewModel,
                     plannerViewModel = plannerViewModel,
                     presetsViewModel = presetsViewModel,
+                    stalkerEnabled = stalkerEnabled,
+                    stalkerState = stalkerState,
+                    pendingStalkerIntent = pendingStalkerIntent,
+                    onConsumeStalkerIntent = { pendingStalkerIntent = null },
+                    onStartRouteStalker = { routeNo, parentId, direction, routeId, targetStop, alertEveryStop ->
+                        stalkerManager.startRouteStalking(
+                            routeNo = routeNo,
+                            routeParentId = parentId,
+                            direction = direction,
+                            routeId = routeId,
+                            targetStationId = targetStop.stationId,
+                            targetStationName = targetStop.stationName,
+                            targetStopIndex = targetStop.index,
+                            targetLat = targetStop.latitude,
+                            targetLon = targetStop.longitude,
+                            alertOnEveryStop = alertEveryStop
+                        )
+                    },
+                    onStartVehicleStalker = { vehicleId, regNo, routeNo, targetStop, alertEveryStop ->
+                        stalkerManager.startVehicleStalking(
+                            vehicleId = vehicleId,
+                            vehicleRegNo = regNo,
+                            routeNo = routeNo,
+                            targetStationId = targetStop.stationId,
+                            targetStationName = targetStop.stationName,
+                            targetStopIndex = targetStop.index,
+                            targetLat = targetStop.latitude,
+                            targetLon = targetStop.longitude,
+                            alertOnEveryStop = alertEveryStop
+                        )
+                    },
+                    onStopStalker = { stalkerManager.stopStalking() },
                     onOpenThemeSettings = { showThemeSheet = true }
                 )
 
@@ -172,10 +215,13 @@ class MainActivity : ComponentActivity() {
                         onDynamicColorChange = { themePrefsRepository.setDynamicColor(it) },
                         checkUpdates = checkUpdates,
                         onCheckUpdatesChange = { themePrefsRepository.setCheckUpdates(it) },
+                        stalkerEnabled = stalkerEnabled,
+                        stalkerDisclaimerAccepted = stalkerDisclaimerAccepted,
+                        onStalkerEnabledChange = { themePrefsRepository.setStalkerEnabled(it) },
+                        onAcceptStalkerDisclaimer = { themePrefsRepository.markStalkerDisclaimerAccepted() },
                         onDismissRequest = { showThemeSheet = false }
                     )
                 }
-
                 availableUpdate?.let { info ->
                     UpdateAvailableDialog(
                         updateInfo = info,
@@ -184,6 +230,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingStalkerIntent = intent
     }
 }
 
@@ -200,12 +252,45 @@ private fun BmtcAppContent(
     routeViewModel: RouteTrackingViewModel,
     plannerViewModel: JourneyPlannerViewModel,
     presetsViewModel: PresetsViewModel,
+    stalkerEnabled: Boolean,
+    stalkerState: StalkerState,
+    pendingStalkerIntent: Intent?,
+    onConsumeStalkerIntent: () -> Unit,
+    onStartRouteStalker: (String, Int, Int, Int?, StalkerStopOption, Boolean) -> Unit,
+    onStartVehicleStalker: (Int, String, String?, StalkerStopOption, Boolean) -> Unit,
+    onStopStalker: () -> Unit,
     onOpenThemeSettings: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val vehicleState by vehicleViewModel.uiState.collectAsState()
     val routeState by routeViewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(pendingStalkerIntent) {
+        val intent = pendingStalkerIntent ?: return@LaunchedEffect
+        val modeName = intent.getStringExtra(StalkerNotificationHelper.EXTRA_STALK_MODE)
+        if (modeName != null) {
+            when (modeName) {
+                StalkerMode.VEHICLE.name -> {
+                    val regNo = intent.getStringExtra(StalkerNotificationHelper.EXTRA_VEHICLE_REG_NO)
+                    if (!regNo.isNullOrBlank()) {
+                        selectedTab = 0
+                        vehicleViewModel.updateSearchQuery(regNo)
+                        vehicleViewModel.searchVehicle(regNo)
+                    }
+                }
+                StalkerMode.ROUTE.name -> {
+                    val routeNo = intent.getStringExtra(StalkerNotificationHelper.EXTRA_ROUTE_NO)
+                    val parentId = intent.getIntExtra(StalkerNotificationHelper.EXTRA_ROUTE_PARENT_ID, -1)
+                    if (!routeNo.isNullOrBlank() && parentId > 0) {
+                        selectedTab = 1
+                        routeViewModel.selectRoute(RouteSearchItem(routeNo, parentId))
+                    }
+                }
+            }
+            onConsumeStalkerIntent()
+        }
+    }
 
     val hasVehicleDetail = selectedTab == 0 && vehicleState.selectedVehicle != null &&
         (vehicleState.liveLocation != null || vehicleState.routeStops.isNotEmpty() || vehicleState.isSimulated)
@@ -238,7 +323,11 @@ private fun BmtcAppContent(
         ) {
             when (selectedTab) {
                 0 -> VehicleTrackingScreen(
-                    viewModel = vehicleViewModel
+                    viewModel = vehicleViewModel,
+                    stalkerEnabled = stalkerEnabled,
+                    stalkerState = stalkerState,
+                    onStartVehicleStalker = onStartVehicleStalker,
+                    onStopStalker = onStopStalker
                 )
                 1 -> RouteTrackingScreen(
                     viewModel = routeViewModel,
@@ -246,7 +335,11 @@ private fun BmtcAppContent(
                         selectedTab = 0
                         vehicleViewModel.updateSearchQuery(vehicleNo)
                         vehicleViewModel.searchVehicle(vehicleNo)
-                    }
+                    },
+                    stalkerEnabled = stalkerEnabled,
+                    stalkerState = stalkerState,
+                    onStartRouteStalker = onStartRouteStalker,
+                    onStopStalker = onStopStalker
                 )
                 2 -> JourneyPlannerScreen(
                     viewModel = plannerViewModel,

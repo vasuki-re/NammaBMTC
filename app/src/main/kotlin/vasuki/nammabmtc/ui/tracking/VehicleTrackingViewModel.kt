@@ -40,6 +40,7 @@ import vasuki.nammabmtc.data.model.VehicleTripDetailsResponse
 import vasuki.nammabmtc.data.repository.BmtcRepository
 import vasuki.nammabmtc.data.repository.RecentSearchesRepository
 import vasuki.nammabmtc.data.repository.PresetsRepository
+import vasuki.nammabmtc.data.stalker.StalkerManager
 import java.util.concurrent.TimeoutException
 import kotlin.random.Random
 
@@ -73,7 +74,8 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
     application: Application,
     private val repository: BmtcRepository = vasuki.nammabmtc.AppContainer.get(application).bmtcRepository,
     private val snapshotStore: PresetSnapshotStore = vasuki.nammabmtc.AppContainer.get(application).snapshotStore,
-    private val presetsRepository: PresetsRepository = vasuki.nammabmtc.AppContainer.get(application).presetsRepository
+    private val presetsRepository: PresetsRepository = vasuki.nammabmtc.AppContainer.get(application).presetsRepository,
+    private val stalkerManager: StalkerManager? = vasuki.nammabmtc.AppContainer.get(application).stalkerManager
 ) : AndroidViewModel(application) {
 
     private val recentRepo = RecentSearchesRepository(application)
@@ -110,8 +112,18 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                 }
                 .collect { }
         }
+        viewModelScope.launch {
+            stalkerManager?.serviceVehicleTrips?.collect { update ->
+                val activeReq = trackingRequest.value
+                if (trackingEnabled.value &&
+                    activeReq?.vehicleId == update.vehicleId &&
+                    !_uiState.value.isSimulated
+                ) {
+                    applyServiceTripUpdate(update.vehicleId, update.response, update.timestampMillis)
+                }
+            }
+        }
     }
-
     fun setTrackingActive(active: Boolean) {
         trackingEnabled.value = active
     }
@@ -328,6 +340,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                         lastDataChangeAtMillis = now
                     )
                 }
+                stalkerManager?.publishForegroundVehicleTrip(resolvedId, response)
                 val routeId = stops.firstOrNull()?.routeId
                 if (routeId != null && _uiState.value.routeWaypoints.isEmpty() && waypointAttemptRouteId != routeId) {
                     fetchWaypoints(resolvedId, routeId)
@@ -467,6 +480,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                             }
                         )
                     }
+                    stalkerManager?.publishForegroundVehicleTrip(vehicleId, response)
                     errorStreak = 0
 
                     val routeId = stops.firstOrNull()?.routeId
@@ -604,6 +618,41 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                     delay(5000L)
                 }
             }
+        }
+    }
+
+    private fun applyServiceTripUpdate(
+        vehicleId: Int,
+        response: VehicleTripDetailsResponse,
+        now: Long
+    ) {
+        val live = response.liveLocation?.firstOrNull() ?: return
+        val stops = response.routeDetails.orEmpty()
+        val lat = live.latitude
+        val lon = live.longitude
+        val position = if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
+            LatLng(lat, lon)
+        } else {
+            null
+        }
+        val feedKey = "${live.lastRefreshOn}|${live.latitude}|${live.longitude}|${live.nextStop}"
+        val feedChanged = feedKey != lastFeedKey
+        lastFeedKey = feedKey
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = false,
+                liveLocation = live,
+                routeStops = if (stops.isNotEmpty() && stops != it.routeStops) stops else it.routeStops,
+                focusPosition = position ?: it.focusPosition,
+                refreshError = null,
+                lastCheckedAtMillis = now,
+                lastDataChangeAtMillis = if (feedChanged) now else it.lastDataChangeAtMillis
+            )
+        }
+        val routeId = stops.firstOrNull()?.routeId
+        if (routeId != null && _uiState.value.routeWaypoints.isEmpty() && waypointAttemptRouteId != routeId) {
+            fetchWaypoints(vehicleId, routeId)
         }
     }
 

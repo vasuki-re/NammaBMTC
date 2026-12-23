@@ -25,7 +25,9 @@ import vasuki.nammabmtc.data.repository.PresetsRepository
 import vasuki.nammabmtc.data.cache.PresetSnapshotStore
 import vasuki.nammabmtc.data.model.CachedRouteSnapshot
 import vasuki.nammabmtc.data.model.PresetSnapshot
+import vasuki.nammabmtc.data.stalker.StalkerManager
 import vasuki.nammabmtc.domain.RouteGeometrySanitizer
+
 data class RouteTrackingUiState(
     val searchQuery: String = "",
     val isLoading: Boolean = false,
@@ -50,7 +52,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
     application: Application,
     private val repository: BmtcRepository = vasuki.nammabmtc.AppContainer.get(application).bmtcRepository,
     private val snapshotStore: PresetSnapshotStore = vasuki.nammabmtc.AppContainer.get(application).snapshotStore,
-    private val presetsRepository: PresetsRepository = vasuki.nammabmtc.AppContainer.get(application).presetsRepository
+    private val presetsRepository: PresetsRepository = vasuki.nammabmtc.AppContainer.get(application).presetsRepository,
+    private val stalkerManager: StalkerManager? = vasuki.nammabmtc.AppContainer.get(application).stalkerManager
 ) : AndroidViewModel(application) {
 
     private val recentRepo = RecentSearchesRepository(application)
@@ -65,8 +68,52 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 loadRecents()
             }
         }
+        viewModelScope.launch {
+            stalkerManager?.serviceRouteDetails?.collect { update ->
+                val current = _uiState.value
+                if (!current.isOfflineSnapshot &&
+                    current.selectedRoute?.routeParentId == update.routeParentId &&
+                    current.selectedDirection == update.direction
+                ) {
+                    applyServiceRouteUpdate(update.response, update.direction, update.timestampMillis)
+                }
+            }
+        }
+        viewModelScope.launch {
+            stalkerManager?.serviceVehicleTrips?.collect { update ->
+                val current = _uiState.value
+                if (!current.isOfflineSnapshot && current.routeDetails != null) {
+                    val live = update.response.liveLocation?.firstOrNull() ?: return@collect
+                    val lat = live.latitude
+                    val lon = live.longitude
+                    if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
+                        val idx = current.activeBuses.indexOfFirst { it.vehicleId == update.vehicleId }
+                        if (idx >= 0) {
+                            val updatedBus = current.activeBuses[idx].copy(
+                                centerLat = lat,
+                                centerLong = lon,
+                                lastRefreshOn = live.lastRefreshOn ?: current.activeBuses[idx].lastRefreshOn,
+                                lastReceivedDateTimeFlag = live.lastReceivedDateTimeFlag ?: current.activeBuses[idx].lastReceivedDateTimeFlag
+                            )
+                            val updatedBuses = current.activeBuses.toMutableList().apply { set(idx, updatedBus) }
+                            val updatedSelected = if (current.selectedBus?.vehicleId == update.vehicleId) {
+                                updatedBus
+                            } else {
+                                current.selectedBus
+                            }
+                            _uiState.update {
+                                it.copy(
+                                    activeBuses = updatedBuses,
+                                    selectedBus = updatedSelected,
+                                    lastCheckedAtMillis = update.timestampMillis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
-
     fun loadRecents() {
         val presetRouteKeys = presetsRepository.presets.value
             .flatMap { it.routes }
@@ -273,6 +320,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                             } else null
                         )
                     }
+                    stalkerManager?.publishForegroundRouteDetails(parentId, 0, response)
                     val rId = upStops.firstOrNull()?.routeId
                     if (rId != null) {
                         loadWaypoints(rId)
@@ -401,6 +449,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                             errorMessage = null
                         )
                     }
+                    stalkerManager?.publishForegroundRouteDetails(parentId, direction, response)
                     val rId = stops.firstOrNull()?.routeId
                     if (rId != null && _uiState.value.routeWaypoints.isEmpty()) {
                         loadWaypoints(rId)
@@ -436,9 +485,48 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 selectedBus = null
             )
         }
+        val parentId = _uiState.value.selectedRoute?.routeParentId
+        if (parentId != null && !_uiState.value.isOfflineSnapshot) {
+            stalkerManager?.publishForegroundRouteDetails(parentId, direction, details)
+        }
         val rId = stops.firstOrNull()?.routeId
         if (rId != null) {
             loadWaypoints(rId)
+        }
+    }
+
+    private fun applyServiceRouteUpdate(
+        response: RouteDetailsResponse,
+        direction: Int,
+        now: Long
+    ) {
+        val dirData = if (direction == 0) response.up else response.down
+        val buses = dirData?.activeBuses.orEmpty().distinctBy { it.vehicleId ?: it.vehicleNumber }
+        val stops = dirData?.stops.orEmpty()
+        val previousSelectedBus = _uiState.value.selectedBus
+        val updatedSelectedBus = previousSelectedBus?.let { prev ->
+            buses.firstOrNull { bus ->
+                (prev.vehicleId != null && bus.vehicleId == prev.vehicleId) ||
+                    (!prev.vehicleNumber.isNullOrBlank() && bus.vehicleNumber == prev.vehicleNumber)
+            }
+        }
+        val updatedFocus = updatedSelectedBus?.let { bus ->
+            if (bus.centerLat != null && bus.centerLong != null) {
+                LatLng(bus.centerLat, bus.centerLong)
+            } else null
+        }
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = false,
+                routeDetails = response,
+                activeBuses = buses,
+                stops = if (stops.isNotEmpty()) stops else it.stops,
+                selectedBus = updatedSelectedBus,
+                focusPosition = if (updatedSelectedBus != null) updatedFocus else it.focusPosition,
+                lastCheckedAtMillis = now,
+                refreshError = null
+            )
         }
     }
 
