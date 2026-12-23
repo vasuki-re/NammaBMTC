@@ -97,6 +97,9 @@ fun VehicleTrackingScreen(
         alertOnEveryStop: Boolean
     ) -> Unit = { _, _, _, _, _ -> },
     onStopStalker: () -> Unit = {},
+    hasReturnOrigin: Boolean = false,
+    backContentDescription: String = "Back",
+    onBack: () -> Unit = { viewModel.resetSearch() },
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -115,12 +118,14 @@ fun VehicleTrackingScreen(
     }
 
     BackHandler(
-        enabled = state.selectedVehicle != null ||
+        enabled = hasReturnOrigin ||
+            state.isLoading ||
+            state.selectedVehicle != null ||
             live != null ||
             state.searchResults.isNotEmpty() ||
             state.errorMessage != null
     ) {
-        viewModel.resetSearch()
+        onBack()
     }
 
     Column(
@@ -360,12 +365,12 @@ fun VehicleTrackingScreen(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 IconButton(
-                                    onClick = { viewModel.resetSearch() },
+                                    onClick = onBack,
                                     modifier = Modifier.size(40.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.ArrowBack,
-                                        contentDescription = "Back",
+                                        contentDescription = backContentDescription,
                                         tint = MaterialTheme.colorScheme.onSurface
                                     )
                                 }

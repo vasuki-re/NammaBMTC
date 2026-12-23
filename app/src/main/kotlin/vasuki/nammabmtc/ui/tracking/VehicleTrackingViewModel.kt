@@ -357,12 +357,13 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
         }
     }
 
-    fun resetSearch() {
+    fun resetSearch(clearResults: Boolean = false) {
         clearTrackingState()
         _uiState.update {
             it.copy(
                 errorMessage = null,
-                searchFailed = false
+                searchFailed = false,
+                searchResults = if (clearResults) emptyList() else it.searchResults
             )
         }
     }

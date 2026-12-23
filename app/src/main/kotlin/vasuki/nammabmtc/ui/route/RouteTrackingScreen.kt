@@ -41,7 +41,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -97,7 +96,7 @@ fun RouteTrackingScreen(
     val state by viewModel.uiState.collectAsState()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    var viewMode by remember { mutableIntStateOf(1) }
+    val viewMode = state.viewMode
     var showStalkerSheet by remember { mutableStateOf(false) }
     var preselectedStopIndex by remember { mutableStateOf<Int?>(null) }
     BackHandler(enabled = state.selectedBus != null) {
@@ -386,7 +385,7 @@ fun RouteTrackingScreen(
                 ShadcnSegmentedControl(
                     items = listOf("List View", "Map View"),
                     selectedIndex = viewMode,
-                    onItemSelected = { viewMode = it },
+                    onItemSelected = viewModel::setViewMode,
                     modifier = Modifier.fillMaxWidth()
                 )
             }

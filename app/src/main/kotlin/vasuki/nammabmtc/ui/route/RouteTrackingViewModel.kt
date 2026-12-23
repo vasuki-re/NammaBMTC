@@ -46,7 +46,8 @@ data class RouteTrackingUiState(
     val routeWaypoints: List<LatLng> = emptyList(),
     val recentSearches: List<RecentRouteItem> = emptyList(),
     val isOfflineSnapshot: Boolean = false,
-    val snapshotCapturedAtMillis: Long? = null
+    val snapshotCapturedAtMillis: Long? = null,
+    val viewMode: Int = 1
 )
 class RouteTrackingViewModel @JvmOverloads constructor(
     application: Application,
@@ -585,6 +586,10 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         }
     }
 
+    fun setViewMode(mode: Int) {
+        _uiState.update { it.copy(viewMode = mode) }
+    }
+
     fun resetSearch() {
         routeLoadJob?.cancel()
         waypointJob?.cancel()
@@ -603,7 +608,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 isLoading = false,
                 isRefreshing = false,
                 isOfflineSnapshot = false,
-                snapshotCapturedAtMillis = null
+                snapshotCapturedAtMillis = null,
+                viewMode = 1
             )
         }
     }

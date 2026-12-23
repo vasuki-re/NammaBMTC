@@ -262,9 +262,26 @@ private fun BmtcAppContent(
     onOpenThemeSettings: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var vehicleReturnTab by remember { mutableStateOf<Int?>(null) }
     val vehicleState by vehicleViewModel.uiState.collectAsState()
     val routeState by routeViewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val openVehicle: (String, Int?) -> Unit = { vehicleNo, returnTab ->
+        vehicleReturnTab = returnTab
+        selectedTab = 0
+        vehicleViewModel.updateSearchQuery(vehicleNo)
+        vehicleViewModel.searchVehicle(vehicleNo)
+    }
+
+    val navigateBackFromVehicle: () -> Unit = {
+        val targetTab = vehicleReturnTab
+        vehicleViewModel.resetSearch(clearResults = targetTab != null)
+        if (targetTab != null) {
+            vehicleReturnTab = null
+            selectedTab = targetTab
+        }
+    }
 
     LaunchedEffect(pendingStalkerIntent) {
         val intent = pendingStalkerIntent ?: return@LaunchedEffect
@@ -274,15 +291,14 @@ private fun BmtcAppContent(
                 StalkerMode.VEHICLE.name -> {
                     val regNo = intent.getStringExtra(StalkerNotificationHelper.EXTRA_VEHICLE_REG_NO)
                     if (!regNo.isNullOrBlank()) {
-                        selectedTab = 0
-                        vehicleViewModel.updateSearchQuery(regNo)
-                        vehicleViewModel.searchVehicle(regNo)
+                        openVehicle(regNo, null)
                     }
                 }
                 StalkerMode.ROUTE.name -> {
                     val routeNo = intent.getStringExtra(StalkerNotificationHelper.EXTRA_ROUTE_NO)
                     val parentId = intent.getIntExtra(StalkerNotificationHelper.EXTRA_ROUTE_PARENT_ID, -1)
                     if (!routeNo.isNullOrBlank() && parentId > 0) {
+                        vehicleReturnTab = null
                         selectedTab = 1
                         routeViewModel.selectRoute(RouteSearchItem(routeNo, parentId))
                     }
@@ -311,7 +327,10 @@ private fun BmtcAppContent(
             if (!isFullscreen) {
                 BmtcBottomNavigation(
                     selectedTab = selectedTab,
-                    onTabSelected = { selectedTab = it }
+                    onTabSelected = {
+                        vehicleReturnTab = null
+                        selectedTab = it
+                    }
                 )
             }
         }
@@ -327,14 +346,19 @@ private fun BmtcAppContent(
                     stalkerEnabled = stalkerEnabled,
                     stalkerState = stalkerState,
                     onStartVehicleStalker = onStartVehicleStalker,
-                    onStopStalker = onStopStalker
+                    onStopStalker = onStopStalker,
+                    hasReturnOrigin = vehicleReturnTab != null,
+                    backContentDescription = when (vehicleReturnTab) {
+                        1 -> "Back to Routes"
+                        2 -> "Back to Planner"
+                        else -> "Back"
+                    },
+                    onBack = navigateBackFromVehicle
                 )
                 1 -> RouteTrackingScreen(
                     viewModel = routeViewModel,
                     onTrackVehicle = { vehicleNo ->
-                        selectedTab = 0
-                        vehicleViewModel.updateSearchQuery(vehicleNo)
-                        vehicleViewModel.searchVehicle(vehicleNo)
+                        openVehicle(vehicleNo, 1)
                     },
                     stalkerEnabled = stalkerEnabled,
                     stalkerState = stalkerState,
@@ -344,9 +368,7 @@ private fun BmtcAppContent(
                 2 -> JourneyPlannerScreen(
                     viewModel = plannerViewModel,
                     onTrackBus = { busNo ->
-                        selectedTab = 0
-                        vehicleViewModel.updateSearchQuery(busNo)
-                        vehicleViewModel.searchVehicle(busNo)
+                        openVehicle(busNo, 2)
                     }
                 )
                 3 -> PresetsScreen(
@@ -366,9 +388,7 @@ private fun BmtcAppContent(
                         }
                     },
                     onApplyVehicle = { regNo ->
-                        selectedTab = 0
-                        vehicleViewModel.updateSearchQuery(regNo)
-                        vehicleViewModel.searchVehicle(regNo)
+                        openVehicle(regNo, null)
                     }
                 )
             }
