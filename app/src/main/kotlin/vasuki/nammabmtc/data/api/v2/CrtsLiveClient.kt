@@ -25,6 +25,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class CrtsLiveClient(
     private val api: ZophopApiService = ZophopApiClient.service,
@@ -54,7 +55,7 @@ class CrtsLiveClient(
         if (existing != null && now - configFetchedAtMillis < CONFIG_TTL_MS) {
             return existing
         }
-        val fetched = runCatching {
+        val fetched = try {
             val config = api.getCrtsConfig(ZophopApiClient.buildMetaJson())
             val conn = config.connection
             val base = conn?.baseUrl?.trim()?.trimEnd('/')
@@ -62,7 +63,11 @@ class CrtsLiveClient(
             if (!base.isNullOrBlank() && !path.isNullOrBlank()) {
                 CrtsEndpoint(base, path)
             } else null
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
 
         val resolved = fetched ?: existing ?: CrtsEndpoint(DEFAULT_BASE_URL, DEFAULT_PATH)
         cachedEndpoint = resolved
@@ -162,7 +167,7 @@ class CrtsLiveClient(
         val ref = "routes:$routeId"
         val busState = LinkedHashMap<String, V2LiveBusPayload>()
         val closedByUs = AtomicBoolean(false)
-        var webSocket: WebSocket? = null
+        val webSocketRef = AtomicReference<WebSocket?>(null)
 
         val job = launch(Dispatchers.IO) {
             while (isActive && !closedByUs.get()) {
@@ -174,9 +179,15 @@ class CrtsLiveClient(
                 val sessionWsClient = ZophopApiClient.webSocketClient.newBuilder()
                     .cookieJar(sessionJar)
                     .readTimeout(0, TimeUnit.MILLISECONDS)
-                    .pingInterval(25, TimeUnit.SECONDS)
+                    .pingInterval(0, TimeUnit.SECONDS)
                     .build()
-                val handshake = runCatching { performHandshake(endpoint, sessionHttpClient) }.getOrNull()
+                val handshake = try {
+                    performHandshake(endpoint, sessionHttpClient)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
                 if (handshake == null) {
                     delay(RECONNECT_DELAY_MS)
                     continue
@@ -192,7 +203,7 @@ class CrtsLiveClient(
                 val subPacket = "42" + JSONArray().put("subscribe").put(subPayload).toString()
 
                 val wsReq = Request.Builder().url(buildWebSocketUrl(endpoint, handshake.sid)).build()
-                webSocket = sessionWsClient.newWebSocket(wsReq, object : WebSocketListener() {
+                webSocketRef.set(sessionWsClient.newWebSocket(wsReq, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         webSocket.send("2probe")
                     }
@@ -224,7 +235,7 @@ class CrtsLiveClient(
                     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                         socketClosed.set(true)
                     }
-                })
+                }))
 
                 var elapsedMs = 0L
                 var lastPingAtMs = System.currentTimeMillis()
@@ -238,12 +249,11 @@ class CrtsLiveClient(
                     val now = System.currentTimeMillis()
                     if (upgraded.get() && now - lastPingAtMs >= pingInterval) {
                         lastPingAtMs = now
-                        webSocket?.send("2")
+                        webSocketRef.get()?.send("2")
                     }
                 }
 
-                webSocket?.close(1000, "reconnect")
-                webSocket = null
+                webSocketRef.getAndSet(null)?.close(1000, "reconnect")
 
                 if (!upgraded.get() && isActive && !closedByUs.get()) {
                     fetchRouteBusesOnce(routeId).onSuccess { buses ->
@@ -259,8 +269,7 @@ class CrtsLiveClient(
         awaitClose {
             closedByUs.set(true)
             job.cancel()
-            webSocket?.close(1000, "closed")
-            webSocket = null
+            webSocketRef.getAndSet(null)?.close(1000, "closed")
         }
     }
 

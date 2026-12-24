@@ -16,6 +16,10 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
     buildTypes {
         release {
@@ -60,9 +64,8 @@ dependencies {
     implementation(libs.retrofit.converter.gson)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging.interceptor)
-    implementation(libs.maps.compose)
     implementation(libs.play.services.maps)
-    implementation(libs.osmdroid.android)
+    implementation(libs.maplibre.android.opengl)
     implementation(libs.androidx.work.runtime.ktx)
     debugImplementation(libs.androidx.ui.test.manifest)
 }

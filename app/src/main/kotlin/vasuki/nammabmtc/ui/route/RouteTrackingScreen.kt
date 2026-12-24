@@ -118,7 +118,10 @@ fun RouteTrackingScreen(
     BackHandler(enabled = state.selectedBus != null) {
         viewModel.clearSelectedBus()
     }
-    BackHandler(enabled = state.selectedBus == null && (state.routeDetails != null || state.matchedRoutes.isNotEmpty())) {
+    BackHandler(enabled = state.selectedBus == null && state.selectedStop != null) {
+        viewModel.clearSelectedStop()
+    }
+    BackHandler(enabled = state.selectedBus == null && state.selectedStop == null && (state.routeDetails != null || state.matchedRoutes.isNotEmpty())) {
         viewModel.resetSearch()
     }
 

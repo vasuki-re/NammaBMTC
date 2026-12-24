@@ -468,7 +468,7 @@ private fun JourneyOptionCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 val legFare = if (showV2Fares && !isDirect) {
-                                    leg.v2LegFare?.takeIf { it > 0.0 && it != totalFare }
+                                    leg.v2LegFare?.takeIf { it > 0.0 }
                                 } else {
                                     null
                                 }

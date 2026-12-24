@@ -893,9 +893,10 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         if (!isScreenActive || _uiState.value.isOfflineSnapshot) return
         val direction = _uiState.value.selectedDirection
         val targetRouteId = (if (direction == 0) bundle.upRouteId else bundle.downRouteId) ?: return
+        val alternateIds = if (direction == 0) bundle.upAlternateIds else bundle.downAlternateIds
         val serviceType = if (direction == 0) bundle.upServiceType else bundle.downServiceType
         liveSocketJob = viewModelScope.launch {
-            repo.observeLiveBuses(targetRouteId, serviceType).collect { buses ->
+            repo.observeLiveBuses(targetRouteId, serviceType, alternateIds).collect { buses ->
                 if (activeV2Bundle?.upRouteId == bundle.upRouteId &&
                     activeV2Bundle?.downRouteId == bundle.downRouteId &&
                     _uiState.value.selectedDirection == direction
@@ -1065,10 +1066,10 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         val upBuses = cachedRoute.routeDetails.up?.activeBuses.orEmpty().distinctBy { it.vehicleId ?: it.vehicleNumber }
         val upStops = cachedRoute.routeDetails.up?.stops.orEmpty()
         val upWps = RouteGeometrySanitizer.sanitizeWaypoints(
-            cachedRoute.waypoints.map { wp -> wp.toLatLng() }
+            cachedRoute.waypoints.orEmpty().map { wp -> wp.toLatLng() }
         )
         val downWps = RouteGeometrySanitizer.sanitizeWaypoints(
-            cachedRoute.downWaypoints.map { wp -> wp.toLatLng() }
+            cachedRoute.downWaypoints.orEmpty().map { wp -> wp.toLatLng() }
         )
         stopEtaJob?.cancel()
         stopEtaJob = null

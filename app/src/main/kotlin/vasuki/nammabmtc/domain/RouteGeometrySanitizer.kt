@@ -116,11 +116,17 @@ object RouteGeometrySanitizer {
         if (polyLength > stopChainLength * ANOMALY_LENGTH_RATIO) return true
         val sampleStep = maxOf(1, points.size / MAX_SAMPLE_POINTS)
         var i = 0
+        var lastVisited = -1
         while (i < points.size) {
+            lastVisited = i
             val pt = points[i]
             val minStopDist = stops.minOfOrNull { EtaParser.distanceMeters(pt, it) } ?: Double.MAX_VALUE
             if (minStopDist > ANOMALY_OFF_CORRIDOR_METERS) return true
             i += sampleStep
+        }
+        if (lastVisited != points.lastIndex) {
+            val lastDist = stops.minOfOrNull { EtaParser.distanceMeters(points.last(), it) } ?: Double.MAX_VALUE
+            if (lastDist > ANOMALY_OFF_CORRIDOR_METERS) return true
         }
         return false
     }

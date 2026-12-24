@@ -3,6 +3,7 @@ package vasuki.nammabmtc.data.util
 import com.google.android.gms.maps.model.LatLng
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -25,9 +26,15 @@ object EtaParser {
         val parsedTime = runCatching {
             SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse(etaString)?.time
         }.getOrNull()
-            ?: runCatching {
-                val parsed = SimpleDateFormat("HH:mm:ss", Locale.US).parse(etaString)
-                    ?: SimpleDateFormat("HH:mm", Locale.US).parse(etaString)
+            ?: run {
+                val patterns = arrayOf("HH:mm:ss", "HH:mm")
+                var parsed: Date? = null
+                for (pattern in patterns) {
+                    parsed = runCatching {
+                        SimpleDateFormat(pattern, Locale.US).parse(etaString.trim())
+                    }.getOrNull()
+                    if (parsed != null) break
+                }
                 if (parsed != null) {
                     val cal = Calendar.getInstance().apply { timeInMillis = baseTimeMillis }
                     val timeCal = Calendar.getInstance().apply { time = parsed }
@@ -40,7 +47,7 @@ object EtaParser {
                     }
                     cal.timeInMillis
                 } else null
-            }.getOrNull()
+            }
 
         return parsedTime
     }

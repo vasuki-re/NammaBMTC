@@ -17,9 +17,6 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.ComposeEmptyActivity">
-        <meta-data
-            android:name="com.google.android.geo.API_KEY"
-            android:value="AIzaSyBjNgp7MHSz1qTv7m-6lZcW4uxmif7vNX0" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

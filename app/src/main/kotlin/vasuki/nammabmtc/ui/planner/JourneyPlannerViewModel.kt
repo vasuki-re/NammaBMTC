@@ -20,7 +20,6 @@ import vasuki.nammabmtc.data.repository.BmtcV2Repository
 import vasuki.nammabmtc.data.repository.RecentSearchesRepository
 import vasuki.nammabmtc.data.repository.PresetsRepository
 import vasuki.nammabmtc.domain.StalkerEvaluator
-import java.io.IOException
 import java.util.Locale
 
 data class JourneyPlannerUiState(
@@ -102,7 +101,8 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                 selectedOrigin = null,
                 routes = emptyList(),
                 isPlanning = false,
-                errorMessage = null
+                errorMessage = null,
+                dataSourceLabel = null
             )
         }
         originSearchJob?.cancel()
@@ -132,7 +132,8 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                 selectedDestination = null,
                 routes = emptyList(),
                 isPlanning = false,
-                errorMessage = null
+                errorMessage = null,
+                dataSourceLabel = null
             )
         }
         destinationSearchJob?.cancel()
@@ -164,7 +165,8 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                 originSuggestions = emptyList(),
                 isSearchingOrigin = false,
                 isPlanning = false,
-                errorMessage = null
+                errorMessage = null,
+                dataSourceLabel = null
             )
         }
     }
@@ -179,7 +181,8 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                 destinationSuggestions = emptyList(),
                 isSearchingDestination = false,
                 isPlanning = false,
-                errorMessage = null
+                errorMessage = null,
+                dataSourceLabel = null
             )
         }
     }
@@ -199,7 +202,8 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                 isSearchingOrigin = false,
                 isSearchingDestination = false,
                 routes = emptyList(),
-                errorMessage = null
+                errorMessage = null,
+                dataSourceLabel = null
             )
         }
         planTrip()
@@ -224,7 +228,8 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                 isSearchingDestination = false,
                 routes = emptyList(),
                 isPlanning = false,
-                errorMessage = null
+                errorMessage = null,
+                dataSourceLabel = null
             )
         }
 
@@ -254,7 +259,8 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                 errorMessage = null,
                 routes = emptyList(),
                 originSuggestions = emptyList(),
-                destinationSuggestions = emptyList()
+                destinationSuggestions = emptyList(),
+                dataSourceLabel = null
             )
         }
 
@@ -327,11 +333,8 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
             val tripResult: Result<List<List<RouteLegItem>>> = if (v2Repository != null) {
                 val v2Res = v2Repository.planTrip(origin, destination)
                 val v2Routes = v2Res.getOrNull().orEmpty()
-                val err = v2Res.exceptionOrNull()
                 if (v2Routes.isNotEmpty()) {
                     Result.success(v2Routes)
-                } else if (err is IOException) {
-                    v2Res
                 } else {
                     val v1Origin = resolveV1StopForFallback(origin)
                     val v1Dest = resolveV1StopForFallback(destination)
@@ -459,7 +462,8 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                 originSuggestions = emptyList(),
                 destinationSuggestions = emptyList(),
                 errorMessage = null,
-                isPlanning = false
+                isPlanning = false,
+                dataSourceLabel = null
             )
         }
     }

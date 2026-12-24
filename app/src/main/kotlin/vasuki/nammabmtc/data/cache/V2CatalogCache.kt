@@ -163,8 +163,9 @@ class V2CatalogCache(
         }
 
         if (!fetched.isNullOrEmpty()) {
-            writeList(routesFile, fetched)
-            prefs.edit().putLong(KEY_ROUTES_FETCHED_AT, System.currentTimeMillis()).apply()
+            if (writeList(routesFile, fetched)) {
+                prefs.edit().putLong(KEY_ROUTES_FETCHED_AT, System.currentTimeMillis()).apply()
+            }
             return indexRoutes(fetched)
         }
 
@@ -201,8 +202,9 @@ class V2CatalogCache(
         }
 
         if (!fetched.isNullOrEmpty()) {
-            writeList(stopsFile, fetched)
-            prefs.edit().putLong(KEY_STOPS_FETCHED_AT, System.currentTimeMillis()).apply()
+            if (writeList(stopsFile, fetched)) {
+                prefs.edit().putLong(KEY_STOPS_FETCHED_AT, System.currentTimeMillis()).apply()
+            }
             return indexStops(fetched)
         }
 
@@ -225,15 +227,20 @@ class V2CatalogCache(
             val primary = sorted.first()
             val pFirst = normalizeKey(primary.firstStopName.orEmpty())
             val pLast = normalizeKey(primary.lastStopName.orEmpty())
+            val isCircular = pFirst.isNotEmpty() && pFirst == pLast
             val primaryAlternates = sorted.drop(1).filter { candidate ->
                 val cFirst = normalizeKey(candidate.firstStopName.orEmpty())
                 val cLast = normalizeKey(candidate.lastStopName.orEmpty())
                 pFirst.isNotEmpty() && pLast.isNotEmpty() && cFirst == pFirst && cLast == pLast
             }.mapNotNull { it.routeId }.distinct()
-            val reverseCandidates = sorted.drop(1).filter { candidate ->
-                val cFirst = normalizeKey(candidate.firstStopName.orEmpty())
-                val cLast = normalizeKey(candidate.lastStopName.orEmpty())
-                pFirst.isNotEmpty() && pLast.isNotEmpty() && cFirst == pLast && cLast == pFirst
+            val reverseCandidates = if (isCircular) {
+                emptyList()
+            } else {
+                sorted.drop(1).filter { candidate ->
+                    val cFirst = normalizeKey(candidate.firstStopName.orEmpty())
+                    val cLast = normalizeKey(candidate.lastStopName.orEmpty())
+                    pFirst.isNotEmpty() && pLast.isNotEmpty() && cFirst == pLast && cLast == pFirst
+                }
             }
             val reverse = reverseCandidates.firstOrNull()
             val reverseAlternates = reverseCandidates.drop(1).mapNotNull { it.routeId }.distinct()
@@ -274,7 +281,7 @@ class V2CatalogCache(
             }.getOrNull()?.takeIf { it.isNotEmpty() }
         }
 
-    private suspend fun <T> writeList(file: File, list: List<T>) =
+    private suspend fun <T> writeList(file: File, list: List<T>): Boolean =
         withContext(Dispatchers.IO) {
             runCatching {
                 val json = gson.toJson(list)
@@ -284,7 +291,7 @@ class V2CatalogCache(
                     file.writeText(json)
                     tmp.delete()
                 }
-            }
+            }.isSuccess
         }
 
     private fun routePreferenceRank(routeName: String, item: V2RouteSearchItem): Int {

@@ -117,19 +117,28 @@ fun VehicleTrackingScreen(
     var showStalkerSheet by remember { mutableStateOf(false) }
     var preselectedStopIndex by remember { mutableStateOf<Int?>(null) }
     val live = state.liveLocation
+    var selectedStopKey by remember(state.selectedVehicle?.vehicleId, live?.vehicleId, viewMode) {
+        mutableStateOf<String?>(null)
+    }
 
     LifecycleResumeEffect(Unit) {
         viewModel.setTrackingActive(true)
         onPauseOrDispose { viewModel.setTrackingActive(false) }
     }
 
+    BackHandler(enabled = viewMode == 1 && selectedStopKey != null) {
+        selectedStopKey = null
+    }
+
     BackHandler(
-        enabled = hasReturnOrigin ||
-            state.isLoading ||
-            state.selectedVehicle != null ||
-            live != null ||
-            state.searchResults.isNotEmpty() ||
-            state.errorMessage != null
+        enabled = !(viewMode == 1 && selectedStopKey != null) && (
+            hasReturnOrigin ||
+                state.isLoading ||
+                state.selectedVehicle != null ||
+                live != null ||
+                state.searchResults.isNotEmpty() ||
+                state.errorMessage != null
+            )
     ) {
         onBack()
     }
@@ -418,7 +427,7 @@ fun VehicleTrackingScreen(
                                     )
                                 } else if (live != null) {
                                     LiveStatusBadge(
-                                        isTrackerOff = live.lastReceivedDateTimeFlag == 1,
+                                        isTrackerOff = !StalkerEvaluator.isLiveFeed(live, System.currentTimeMillis()),
                                         lastDataChangeAtMillis = state.lastDataChangeAtMillis
                                     )
                                 } else {
@@ -581,10 +590,6 @@ fun VehicleTrackingScreen(
             }
 
             if (viewMode == 1) {
-                var selectedStopKey by remember(state.selectedVehicle?.vehicleId, live?.vehicleId) {
-                    mutableStateOf<String?>(null)
-                }
-
                 val markers = remember(busPos, live?.heading, live?.vehicleNumber, live?.routeNo, live?.nextStop, live?.vehicleId) {
                     if (busPos != null && live != null) {
                         listOf(

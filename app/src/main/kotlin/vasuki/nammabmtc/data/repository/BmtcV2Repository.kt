@@ -7,7 +7,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import vasuki.nammabmtc.data.api.v2.CrtsLiveClient
 import vasuki.nammabmtc.data.api.v2.V2EtaPayload
@@ -232,11 +234,33 @@ class BmtcV2Repository(
 
     fun observeLiveBuses(
         routeId: String,
-        serviceType: String? = null
-    ): Flow<List<ActiveBusItem>> =
-        crtsClient.observeRouteBuses(routeId).map { buses ->
-            mapLiveBusesToActiveItems(buses, serviceType)
+        serviceType: String? = null,
+        alternateIds: List<String> = emptyList()
+    ): Flow<List<ActiveBusItem>> {
+        val ids = (listOf(routeId) + alternateIds).filter { it.isNotBlank() }.distinct()
+        if (ids.size <= 1) {
+            return crtsClient.observeRouteBuses(routeId).map { buses ->
+                mapLiveBusesToActiveItems(buses, serviceType)
+            }
         }
+        return channelFlow {
+            val busesByRoute = LinkedHashMap<String, List<V2LiveBusPayload>>()
+            val lock = Any()
+            ids.forEach { id ->
+                launch {
+                    crtsClient.observeRouteBuses(id).collect { buses ->
+                        val merged = synchronized(lock) {
+                            busesByRoute[id] = buses
+                            busesByRoute.values
+                                .flatten()
+                                .distinctBy { it.vehicleNumber?.uppercase(Locale.ROOT)?.takeIf { plate -> plate.isNotBlank() } ?: it }
+                        }
+                        send(mapLiveBusesToActiveItems(merged, serviceType))
+                    }
+                }
+            }
+        }
+    }
 
     suspend fun searchStops(query: String): Result<List<StopSearchItem>> = apiResult {
         val local = catalogCache.searchStops(query)
@@ -338,8 +362,17 @@ class BmtcV2Repository(
                     }
                 }
             }
+            val singleLegEntries = fareEntries.filter { it.legIndices?.size == 1 }
+            val coveredFullEntry = fareEntries.firstOrNull { entry ->
+                val indices = entry.legIndices.orEmpty()
+                transitLegs.isNotEmpty() &&
+                    indices.size >= transitLegs.size &&
+                    transitLegs.all { (rawIndex, _) -> rawIndex in indices }
+            }
             val totalFare = itinerary.totalFare?.takeIf { it > 0.0 }
-                ?: fareEntries.mapNotNull(::resolveFareAmount).takeIf { it.isNotEmpty() }?.sum()?.takeIf { it > 0.0 }
+                ?: coveredFullEntry?.let(::resolveFareAmount)
+                ?: singleLegEntries.mapNotNull(::resolveFareAmount).takeIf { it.isNotEmpty() }?.sum()?.takeIf { it > 0.0 }
+                ?: fareEntries.firstNotNullOfOrNull(::resolveFareAmount)
             val fareIncomplete = itinerary.inCompleteFare == true
             transitLegs.map { (rawIndex, leg) ->
                 RouteLegItem(
@@ -430,7 +463,7 @@ class BmtcV2Repository(
         val adult = entry.fareTuples
             ?.firstOrNull { it.fareType.equals("ADULT", ignoreCase = true) }
             ?.amount
-        return (adult ?: entry.defaultFare)?.takeIf { it > 0.0 }
+        return adult?.takeIf { it > 0.0 } ?: entry.defaultFare?.takeIf { it > 0.0 }
     }
 
     private fun formatDurationSeconds(seconds: Int?): String? {

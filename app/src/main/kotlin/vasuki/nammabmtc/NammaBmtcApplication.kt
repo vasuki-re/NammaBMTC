@@ -4,10 +4,9 @@ import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import org.osmdroid.config.Configuration
+import org.maplibre.android.MapLibre
 import vasuki.nammabmtc.data.api.ApiClient
 import vasuki.nammabmtc.data.cache.VehicleFleetCache
-import java.io.File
 
 class NammaBmtcApplication : Application() {
 
@@ -15,11 +14,7 @@ class NammaBmtcApplication : Application() {
         super.onCreate()
         ApiClient.init(this)
         VehicleFleetCache.init(this)
-
-        val config = Configuration.getInstance()
-        config.userAgentValue = "$packageName/1.0 (Android; BMTC Transit Tracker)"
-        config.osmdroidBasePath = File(cacheDir, "osmdroid")
-        config.osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
+        MapLibre.getInstance(this)
 
         val syncManager = AppContainer.get(this).syncManager
         CoroutineScope(Dispatchers.IO).launch {

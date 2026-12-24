@@ -92,6 +92,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
 
     private var waypointJob: Job? = null
     private var waypointAttemptRouteId: Int? = null
+    private var currentWaypointsRouteId: Int? = null
     private var searchJob: Job? = null
     private var searchGeneration = 0
     private var lastFeedKey: String? = null
@@ -346,7 +347,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                 }
                 stalkerManager?.publishForegroundVehicleTrip(resolvedId, response)
                 val routeId = stops.firstOrNull()?.routeId
-                if (routeId != null && _uiState.value.routeWaypoints.isEmpty() && waypointAttemptRouteId != routeId) {
+                if (routeId != null && routeId != currentWaypointsRouteId && waypointAttemptRouteId != routeId) {
                     fetchWaypoints(resolvedId, routeId)
                 }
                 trackingRequest.value = TrackRequest(resolvedId, System.nanoTime())
@@ -384,6 +385,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
         waypointJob?.cancel()
         waypointJob = null
         waypointAttemptRouteId = null
+        currentWaypointsRouteId = null
         lastFeedKey = null
         _uiState.update {
             it.copy(
@@ -503,7 +505,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
 
                     val routeId = stops.firstOrNull()?.routeId
                     if (routeId != null &&
-                        _uiState.value.routeWaypoints.isEmpty() &&
+                        routeId != currentWaypointsRouteId &&
                         waypointAttemptRouteId != routeId
                     ) {
                         fetchWaypoints(vehicleId, routeId)
@@ -545,14 +547,16 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
     }
 
     private fun fetchWaypoints(vehicleId: Int, routeId: Int) {
-        if (waypointJob?.isActive == true) return
+        if (waypointJob?.isActive == true && waypointAttemptRouteId == routeId) return
+        waypointJob?.cancel()
         waypointAttemptRouteId = routeId
         waypointJob = viewModelScope.launch {
             repository.getRouteWaypoints(routeId)
                 .onSuccess { points ->
                     val stillCurrent = trackingRequest.value?.vehicleId == vehicleId &&
                         _uiState.value.routeStops.firstOrNull()?.routeId == routeId
-                    if (stillCurrent && _uiState.value.routeWaypoints.isEmpty()) {
+                    if (stillCurrent) {
+                        currentWaypointsRouteId = routeId
                         _uiState.update { it.copy(routeWaypoints = points) }
                     }
                 }
@@ -669,7 +673,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
             )
         }
         val routeId = stops.firstOrNull()?.routeId
-        if (routeId != null && _uiState.value.routeWaypoints.isEmpty() && waypointAttemptRouteId != routeId) {
+        if (routeId != null && routeId != currentWaypointsRouteId && waypointAttemptRouteId != routeId) {
             fetchWaypoints(vehicleId, routeId)
         }
     }
