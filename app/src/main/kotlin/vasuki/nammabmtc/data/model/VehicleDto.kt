@@ -10,7 +10,7 @@ data class VehicleListResponse(
     @SerializedName("Issuccess")
     val isSuccess: Boolean? = null,
     @SerializedName("responsecode")
-    val responseCode: Int? = null
+    val responseCode: Int? = null,
 )
 
 data class VehicleItem(
@@ -19,5 +19,5 @@ data class VehicleItem(
     @SerializedName("vehicleregno")
     val vehicleRegNo: String? = null,
     @SerializedName("responsecode")
-    val responseCode: Int? = null
+    val responseCode: Int? = null,
 )

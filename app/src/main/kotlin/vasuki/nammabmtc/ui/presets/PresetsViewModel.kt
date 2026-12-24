@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -13,18 +12,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import vasuki.nammabmtc.data.cache.PresetSnapshotStore
-import vasuki.nammabmtc.data.sync.PrefetchRunStatus
-import vasuki.nammabmtc.data.sync.PresetSyncManager
-import vasuki.nammabmtc.data.sync.SyncScheduleState
 import vasuki.nammabmtc.data.model.PresetItem
 import vasuki.nammabmtc.data.model.PresetRoute
 import vasuki.nammabmtc.data.model.RouteSearchItem
 import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.data.repository.BmtcRepository
 import vasuki.nammabmtc.data.repository.PresetsRepository
+import vasuki.nammabmtc.data.sync.PrefetchRunStatus
+import vasuki.nammabmtc.data.sync.PresetSyncManager
+import vasuki.nammabmtc.data.sync.SyncScheduleState
 import java.util.Calendar
 import java.util.UUID
+
 data class PresetEditUiState(
     val editingId: String? = null,
     val name: String = "",
@@ -39,16 +40,15 @@ data class PresetEditUiState(
     val isSearchingRoutes: Boolean = false,
     val vehicleInput: String = "",
     val selectedRoutes: List<PresetRoute> = emptyList(),
-    val selectedVehicles: List<String> = emptyList()
+    val selectedVehicles: List<String> = emptyList(),
 )
 
 class PresetsViewModel(
     private val presetsRepository: PresetsRepository,
     private val repository: BmtcRepository = BmtcRepository(),
     private val snapshotStore: PresetSnapshotStore? = null,
-    private val syncManager: PresetSyncManager? = null
+    private val syncManager: PresetSyncManager? = null,
 ) : ViewModel() {
-
     val snapshotTimestamps: StateFlow<Map<String, Long>> =
         snapshotStore?.snapshotTimestamps ?: MutableStateFlow(emptyMap())
 
@@ -68,7 +68,7 @@ class PresetsViewModel(
         syncManager?.immediateSyncRunningFlow?.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = false
+            initialValue = false,
         ) ?: MutableStateFlow(false)
 
     private val _syncMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -116,35 +116,38 @@ class PresetsViewModel(
 
     fun isPresetScheduled(presetId: String): Boolean = syncManager?.isPresetScheduled(presetId) ?: false
 
-    fun setSchedule(enabled: Boolean, hour: Int, minute: Int, presetIds: Set<String>? = null) {
+    fun setSchedule(
+        enabled: Boolean,
+        hour: Int,
+        minute: Int,
+        presetIds: Set<String>? = null,
+    ) {
         syncManager?.setSchedule(enabled, hour, minute, presetIds)
     }
 
     fun getNextRunDelayMillis(): Long? = syncManager?.getNextRunDelayMillis()
 
-    fun computeNextRunDelayMillis(hour: Int, minute: Int): Long {
+    fun computeNextRunDelayMillis(
+        hour: Int,
+        minute: Int,
+    ): Long {
         syncManager?.let { return it.computeNextRunDelayMillis(hour, minute) }
         val now = Calendar.getInstance()
-        val target = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= now.timeInMillis) {
-                add(Calendar.DAY_OF_YEAR, 1)
+        val target =
+            Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (timeInMillis <= now.timeInMillis) {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                }
             }
-        }
         return (target.timeInMillis - now.timeInMillis).coerceAtLeast(0L)
     }
 
     fun triggerImmediateSync() {
         syncManager?.triggerImmediateSync()
-    }
-
-    fun toggleScheduledPreset(presetId: String) {
-        val current = syncManager?.getScheduledPresetIds().orEmpty()
-        val updated = if (presetId in current) current - presetId else current + presetId
-        syncManager?.setScheduledPresetIds(updated)
     }
 
     val presets: StateFlow<List<PresetItem>> = presetsRepository.presets
@@ -166,14 +169,15 @@ class PresetsViewModel(
         originSearchJob?.cancel()
         destinationSearchJob?.cancel()
         routeSearchJob?.cancel()
-        _editState.value = PresetEditUiState(
-            editingId = item.id,
-            name = item.name,
-            originQuery = item.originName.orEmpty(),
-            destinationQuery = item.destinationName.orEmpty(),
-            selectedRoutes = item.routes,
-            selectedVehicles = item.vehicles
-        )
+        _editState.value =
+            PresetEditUiState(
+                editingId = item.id,
+                name = item.name,
+                originQuery = item.originName.orEmpty(),
+                destinationQuery = item.destinationName.orEmpty(),
+                selectedRoutes = item.routes,
+                selectedVehicles = item.vehicles,
+            )
     }
 
     fun dismissEdit() {
@@ -192,17 +196,18 @@ class PresetsViewModel(
         originSearchJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.length >= 2) {
-            originSearchJob = viewModelScope.launch {
-                delay(SEARCH_DEBOUNCE_MS)
-                updateEdit { it.copy(isSearchingOrigin = true) }
-                repository.searchStops(trimmed)
-                    .onSuccess { stops ->
-                        updateEdit { it.copy(originSuggestions = stops, isSearchingOrigin = false) }
-                    }
-                    .onFailure {
-                        updateEdit { it.copy(isSearchingOrigin = false) }
-                    }
-            }
+            originSearchJob =
+                viewModelScope.launch {
+                    delay(SEARCH_DEBOUNCE_MS)
+                    updateEdit { it.copy(isSearchingOrigin = true) }
+                    repository
+                        .searchStops(trimmed)
+                        .onSuccess { stops ->
+                            updateEdit { it.copy(originSuggestions = stops, isSearchingOrigin = false) }
+                        }.onFailure {
+                            updateEdit { it.copy(isSearchingOrigin = false) }
+                        }
+                }
         } else {
             updateEdit { it.copy(originSuggestions = emptyList(), isSearchingOrigin = false) }
         }
@@ -214,7 +219,7 @@ class PresetsViewModel(
             it.copy(
                 originQuery = stop.routeName.orEmpty(),
                 originSuggestions = emptyList(),
-                isSearchingOrigin = false
+                isSearchingOrigin = false,
             )
         }
     }
@@ -224,17 +229,18 @@ class PresetsViewModel(
         destinationSearchJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.length >= 2) {
-            destinationSearchJob = viewModelScope.launch {
-                delay(SEARCH_DEBOUNCE_MS)
-                updateEdit { it.copy(isSearchingDestination = true) }
-                repository.searchStops(trimmed)
-                    .onSuccess { stops ->
-                        updateEdit { it.copy(destinationSuggestions = stops, isSearchingDestination = false) }
-                    }
-                    .onFailure {
-                        updateEdit { it.copy(isSearchingDestination = false) }
-                    }
-            }
+            destinationSearchJob =
+                viewModelScope.launch {
+                    delay(SEARCH_DEBOUNCE_MS)
+                    updateEdit { it.copy(isSearchingDestination = true) }
+                    repository
+                        .searchStops(trimmed)
+                        .onSuccess { stops ->
+                            updateEdit { it.copy(destinationSuggestions = stops, isSearchingDestination = false) }
+                        }.onFailure {
+                            updateEdit { it.copy(isSearchingDestination = false) }
+                        }
+                }
         } else {
             updateEdit { it.copy(destinationSuggestions = emptyList(), isSearchingDestination = false) }
         }
@@ -246,7 +252,7 @@ class PresetsViewModel(
             it.copy(
                 destinationQuery = stop.routeName.orEmpty(),
                 destinationSuggestions = emptyList(),
-                isSearchingDestination = false
+                isSearchingDestination = false,
             )
         }
     }
@@ -256,17 +262,18 @@ class PresetsViewModel(
         routeSearchJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.length >= 2) {
-            routeSearchJob = viewModelScope.launch {
-                delay(SEARCH_DEBOUNCE_MS)
-                updateEdit { it.copy(isSearchingRoutes = true) }
-                repository.searchRoute(trimmed)
-                    .onSuccess { routes ->
-                        updateEdit { it.copy(routeResults = routes, isSearchingRoutes = false) }
-                    }
-                    .onFailure {
-                        updateEdit { it.copy(isSearchingRoutes = false) }
-                    }
-            }
+            routeSearchJob =
+                viewModelScope.launch {
+                    delay(SEARCH_DEBOUNCE_MS)
+                    updateEdit { it.copy(isSearchingRoutes = true) }
+                    repository
+                        .searchRoute(trimmed)
+                        .onSuccess { routes ->
+                            updateEdit { it.copy(routeResults = routes, isSearchingRoutes = false) }
+                        }.onFailure {
+                            updateEdit { it.copy(isSearchingRoutes = false) }
+                        }
+                }
         } else {
             updateEdit { it.copy(routeResults = emptyList(), isSearchingRoutes = false) }
         }
@@ -277,11 +284,18 @@ class PresetsViewModel(
     }
 
     fun addRouteManual() {
-        val query = _editState.value?.routeQuery?.trim().orEmpty()
+        val query =
+            _editState.value
+                ?.routeQuery
+                ?.trim()
+                .orEmpty()
         addRouteInternal(query, null)
     }
 
-    private fun addRouteInternal(routeNo: String, routeParentId: Int?) {
+    private fun addRouteInternal(
+        routeNo: String,
+        routeParentId: Int?,
+    ) {
         val no = routeNo.trim()
         if (no.isEmpty()) return
         routeSearchJob?.cancel()
@@ -290,14 +304,14 @@ class PresetsViewModel(
                 current.copy(
                     routeQuery = "",
                     routeResults = emptyList(),
-                    isSearchingRoutes = false
+                    isSearchingRoutes = false,
                 )
             } else {
                 current.copy(
                     selectedRoutes = current.selectedRoutes + PresetRoute(no, routeParentId),
                     routeQuery = "",
                     routeResults = emptyList(),
-                    isSearchingRoutes = false
+                    isSearchingRoutes = false,
                 )
             }
         }
@@ -306,9 +320,10 @@ class PresetsViewModel(
     fun removeRoute(routeNo: String) {
         updateEdit {
             it.copy(
-                selectedRoutes = it.selectedRoutes.filterNot { route ->
-                    route.routeNo.equals(routeNo, ignoreCase = true)
-                }
+                selectedRoutes =
+                    it.selectedRoutes.filterNot { route ->
+                        route.routeNo.equals(routeNo, ignoreCase = true)
+                    },
             )
         }
     }
@@ -318,7 +333,12 @@ class PresetsViewModel(
     }
 
     fun addVehicle() {
-        val input = _editState.value?.vehicleInput?.trim()?.uppercase().orEmpty()
+        val input =
+            _editState.value
+                ?.vehicleInput
+                ?.trim()
+                ?.uppercase()
+                .orEmpty()
         if (input.isEmpty()) return
         updateEdit { current ->
             if (current.selectedVehicles.any { it.equals(input, ignoreCase = true) }) {
@@ -326,7 +346,7 @@ class PresetsViewModel(
             } else {
                 current.copy(
                     selectedVehicles = current.selectedVehicles + input,
-                    vehicleInput = ""
+                    vehicleInput = "",
                 )
             }
         }
@@ -335,9 +355,10 @@ class PresetsViewModel(
     fun removeVehicle(regNo: String) {
         updateEdit {
             it.copy(
-                selectedVehicles = it.selectedVehicles.filterNot { vehicle ->
-                    vehicle.equals(regNo, ignoreCase = true)
-                }
+                selectedVehicles =
+                    it.selectedVehicles.filterNot { vehicle ->
+                        vehicle.equals(regNo, ignoreCase = true)
+                    },
             )
         }
     }
@@ -352,17 +373,18 @@ class PresetsViewModel(
         val existing = state.editingId?.let { id -> presets.value.firstOrNull { it.id == id } }
         val createdAt = existing?.createdAt ?: System.currentTimeMillis()
         val presetId = state.editingId ?: UUID.randomUUID().toString()
-        val item = PresetItem(
-            id = presetId,
-            name = name,
-            createdAt = createdAt,
-            originName = if (hasJourney) origin else null,
-            destinationName = if (hasJourney) destination else null,
-            routes = state.selectedRoutes,
-            vehicles = state.selectedVehicles,
-            pinned = existing?.pinned ?: false,
-            collapsed = existing?.collapsed ?: false
-        )
+        val item =
+            PresetItem(
+                id = presetId,
+                name = name,
+                createdAt = createdAt,
+                originName = if (hasJourney) origin else null,
+                destinationName = if (hasJourney) destination else null,
+                routes = state.selectedRoutes,
+                vehicles = state.selectedVehicles,
+                pinned = existing?.pinned ?: false,
+                collapsed = existing?.collapsed ?: false,
+            )
         presetsRepository.upsert(item)
         if (!hasPrefetchTargets(item)) {
             syncManager?.removeScheduledPresetId(presetId)

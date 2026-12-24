@@ -43,8 +43,6 @@ import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.delay
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
-import org.maplibre.android.geometry.LatLng as MapLibreLatLng
-import org.maplibre.android.geometry.LatLngBounds as MapLibreLatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -62,6 +60,8 @@ import org.maplibre.geojson.Point
 import vasuki.nammabmtc.domain.RouteGeometrySanitizer
 import vasuki.nammabmtc.ui.components.ShadcnLoading
 import kotlin.math.hypot
+import org.maplibre.android.geometry.LatLng as MapLibreLatLng
+import org.maplibre.android.geometry.LatLngBounds as MapLibreLatLngBounds
 
 data class MapMarkerData(
     val id: String,
@@ -69,7 +69,7 @@ data class MapMarkerData(
     val title: String,
     val snippet: String? = null,
     val heading: Float = 0f,
-    val isBus: Boolean = true
+    val isBus: Boolean = true,
 )
 
 data class MapStopData(
@@ -77,7 +77,7 @@ data class MapStopData(
     val position: LatLng,
     val name: String,
     val v2StopId: String? = null,
-    val etaText: String? = null
+    val etaText: String? = null,
 )
 
 private var cachedBusIdleBitmap: Bitmap? = null
@@ -95,7 +95,7 @@ fun BusMapView(
     trackingKey: Int? = null,
     recenterSignal: Int = 0,
     onMarkerClick: (MapMarkerData) -> Unit = {},
-    onStopClick: ((MapStopData) -> Unit)? = null
+    onStopClick: ((MapStopData) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -103,18 +103,20 @@ fun BusMapView(
     val styleUri = if (isDarkTheme) STYLE_URI_DARK else STYLE_URI_LIGHT
     val surfaceArgb = MaterialTheme.colorScheme.surface.toArgb()
 
-    val effectiveStops = remember(stopMarkers, stopPositions) {
-        if (stopMarkers.isNotEmpty()) {
-            stopMarkers
-        } else {
-            stopPositions.mapIndexed { index, latLng ->
-                MapStopData(id = "stop_$index", position = latLng, name = "")
+    val effectiveStops =
+        remember(stopMarkers, stopPositions) {
+            if (stopMarkers.isNotEmpty()) {
+                stopMarkers
+            } else {
+                stopPositions.mapIndexed { index, latLng ->
+                    MapStopData(id = "stop_$index", position = latLng, name = "")
+                }
             }
         }
-    }
-    val effectiveStopPositions = remember(effectiveStops) {
-        effectiveStops.map { it.position }
-    }
+    val effectiveStopPositions =
+        remember(effectiveStops) {
+            effectiveStops.map { it.position }
+        }
 
     val latestBusMarkers by rememberUpdatedState(busMarkers)
     val latestStops by rememberUpdatedState(effectiveStops)
@@ -124,12 +126,13 @@ fun BusMapView(
     val latestOnMarkerClick by rememberUpdatedState(onMarkerClick)
     val latestOnStopClick by rememberUpdatedState(onStopClick)
 
-    val mapView = remember {
-        MapView(context).apply {
-            onCreate(null)
-            setBackgroundColor(surfaceArgb)
+    val mapView =
+        remember {
+            MapView(context).apply {
+                onCreate(null)
+                setBackgroundColor(surfaceArgb)
+            }
         }
-    }
 
     val overlayState = remember(mapView) { MapOverlayState() }
     var mapLibreMap by remember(mapView) { mutableStateOf<MapLibreMap?>(null) }
@@ -141,48 +144,58 @@ fun BusMapView(
     DisposableEffect(mapView, lifecycleOwner) {
         var isStarted = false
         var isResumed = false
-        val lowMemoryCallbacks = object : ComponentCallbacks2 {
-            override fun onConfigurationChanged(newConfig: Configuration) = Unit
-            @Suppress("OVERRIDE_DEPRECATION")
-            override fun onLowMemory() {
-                mapView.onLowMemory()
-            }
-            override fun onTrimMemory(level: Int) {
-                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        val lowMemoryCallbacks =
+            object : ComponentCallbacks2 {
+                override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+                @Suppress("OVERRIDE_DEPRECATION")
+                override fun onLowMemory() {
                     mapView.onLowMemory()
                 }
+
+                override fun onTrimMemory(level: Int) {
+                    if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+                        mapView.onLowMemory()
+                    }
+                }
             }
-        }
         context.applicationContext.registerComponentCallbacks(lowMemoryCallbacks)
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> {
-                    if (!isStarted) {
-                        mapView.onStart()
-                        isStarted = true
+        val observer =
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_START -> {
+                        if (!isStarted) {
+                            mapView.onStart()
+                            isStarted = true
+                        }
+                    }
+
+                    Lifecycle.Event.ON_RESUME -> {
+                        if (!isResumed) {
+                            mapView.onResume()
+                            isResumed = true
+                        }
+                    }
+
+                    Lifecycle.Event.ON_PAUSE -> {
+                        if (isResumed) {
+                            mapView.onPause()
+                            isResumed = false
+                        }
+                    }
+
+                    Lifecycle.Event.ON_STOP -> {
+                        if (isStarted) {
+                            mapView.onStop()
+                            isStarted = false
+                        }
+                    }
+
+                    else -> {
+                        Unit
                     }
                 }
-                Lifecycle.Event.ON_RESUME -> {
-                    if (!isResumed) {
-                        mapView.onResume()
-                        isResumed = true
-                    }
-                }
-                Lifecycle.Event.ON_PAUSE -> {
-                    if (isResumed) {
-                        mapView.onPause()
-                        isResumed = false
-                    }
-                }
-                Lifecycle.Event.ON_STOP -> {
-                    if (isStarted) {
-                        mapView.onStop()
-                        isStarted = false
-                    }
-                }
-                else -> Unit
             }
-        }
         lifecycleOwner.lifecycle.addObserver(observer)
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !isStarted) {
             mapView.onStart()
@@ -193,14 +206,16 @@ fun BusMapView(
             isResumed = true
         }
 
-        val renderListener = MapView.OnDidFinishRenderingMapListener { fully ->
-            if (fully && loadedStyle != null) {
+        val renderListener =
+            MapView.OnDidFinishRenderingMapListener { fully ->
+                if (fully && loadedStyle != null) {
+                    isMapReady = true
+                }
+            }
+        val failListener =
+            MapView.OnDidFailLoadingMapListener {
                 isMapReady = true
             }
-        }
-        val failListener = MapView.OnDidFailLoadingMapListener {
-            isMapReady = true
-        }
         mapView.addOnDidFinishRenderingMapListener(renderListener)
         mapView.addOnDidFailLoadingMapListener(failListener)
 
@@ -214,10 +229,12 @@ fun BusMapView(
                 isAttributionEnabled = false
                 isLogoEnabled = false
             }
-            map.cameraPosition = CameraPosition.Builder()
-                .target(MapLibreLatLng(BENGALURU_LAT, BENGALURU_LON))
-                .zoom(DEFAULT_ZOOM)
-                .build()
+            map.cameraPosition =
+                CameraPosition
+                    .Builder()
+                    .target(MapLibreLatLng(BENGALURU_LAT, BENGALURU_LON))
+                    .zoom(DEFAULT_ZOOM)
+                    .build()
 
             map.addOnCameraMoveStartedListener { reason ->
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE &&
@@ -230,20 +247,22 @@ fun BusMapView(
             map.addOnMapClickListener { latLng ->
                 val hitRadiusPx = HIT_RADIUS_DP * context.resources.displayMetrics.density
                 val tapPoint = map.projection.toScreenLocation(latLng)
-                val queryBox = RectF(
-                    tapPoint.x - hitRadiusPx,
-                    tapPoint.y - hitRadiusPx,
-                    tapPoint.x + hitRadiusPx,
-                    tapPoint.y + hitRadiusPx
-                )
+                val queryBox =
+                    RectF(
+                        tapPoint.x - hitRadiusPx,
+                        tapPoint.y - hitRadiusPx,
+                        tapPoint.x + hitRadiusPx,
+                        tapPoint.y + hitRadiusPx,
+                    )
 
                 val busFeatures = map.queryRenderedFeatures(queryBox, LAYER_BUSES)
                 if (busFeatures.isNotEmpty()) {
-                    val nearestBus = busFeatures.minByOrNull { feature ->
-                        val point = feature.geometry() as? Point ?: return@minByOrNull Float.MAX_VALUE
-                        val screen = map.projection.toScreenLocation(MapLibreLatLng(point.latitude(), point.longitude()))
-                        hypot(screen.x - tapPoint.x, screen.y - tapPoint.y)
-                    }
+                    val nearestBus =
+                        busFeatures.minByOrNull { feature ->
+                            val point = feature.geometry() as? Point ?: return@minByOrNull Float.MAX_VALUE
+                            val screen = map.projection.toScreenLocation(MapLibreLatLng(point.latitude(), point.longitude()))
+                            hypot(screen.x - tapPoint.x, screen.y - tapPoint.y)
+                        }
                     val busId = nearestBus?.getStringProperty(PROP_ID)
                     val matchedBus = busId?.let { id -> latestBusMarkers.firstOrNull { it.id == id } }
                     if (matchedBus != null) {
@@ -256,11 +275,12 @@ fun BusMapView(
                 if (stopClick != null) {
                     val stopFeatures = map.queryRenderedFeatures(queryBox, LAYER_STOPS)
                     if (stopFeatures.isNotEmpty()) {
-                        val nearestStop = stopFeatures.minByOrNull { feature ->
-                            val point = feature.geometry() as? Point ?: return@minByOrNull Float.MAX_VALUE
-                            val screen = map.projection.toScreenLocation(MapLibreLatLng(point.latitude(), point.longitude()))
-                            hypot(screen.x - tapPoint.x, screen.y - tapPoint.y)
-                        }
+                        val nearestStop =
+                            stopFeatures.minByOrNull { feature ->
+                                val point = feature.geometry() as? Point ?: return@minByOrNull Float.MAX_VALUE
+                                val screen = map.projection.toScreenLocation(MapLibreLatLng(point.latitude(), point.longitude()))
+                                hypot(screen.x - tapPoint.x, screen.y - tapPoint.y)
+                            }
                         val stopId = nearestStop?.getStringProperty(PROP_ID)
                         val matchedStop = stopId?.let { id -> latestStops.firstOrNull { it.id == id } }
                         if (matchedStop != null) {
@@ -331,9 +351,9 @@ fun BusMapView(
             map.animateCamera(
                 CameraUpdateFactory.newLatLngZoom(
                     MapLibreLatLng(focusPosition.latitude, focusPosition.longitude),
-                    FOCUS_ZOOM
+                    FOCUS_ZOOM,
                 ),
-                CAMERA_ANIMATION_MS
+                CAMERA_ANIMATION_MS,
             )
         }
     }
@@ -342,13 +362,14 @@ fun BusMapView(
         val map = mapLibreMap ?: return@LaunchedEffect
         if (recenterSignal == 0 || trackingKey == null) return@LaunchedEffect
         overlayState.autoFollow = true
-        val position = overlayState.busStates.values
-            .firstOrNull { isInBengaluru(it.target) }
-            ?.target
-            ?: return@LaunchedEffect
+        val position =
+            overlayState.busStates.values
+                .firstOrNull { isInBengaluru(it.target) }
+                ?.target
+                ?: return@LaunchedEffect
         map.animateCamera(
             CameraUpdateFactory.newLatLng(MapLibreLatLng(position.latitude, position.longitude)),
-            CAMERA_ANIMATION_MS
+            CAMERA_ANIMATION_MS,
         )
     }
 
@@ -370,17 +391,19 @@ fun BusMapView(
                 if (bounds.latitudeSpan > 0.0 || bounds.longitudeSpan > 0.0) {
                     lastFittedRouteKey = effectiveFitKey
                     val paddingPx = (BOUNDING_BOX_PADDING_DP * context.resources.displayMetrics.density).toInt()
-                    val fitAction = Runnable {
-                        val safePadding = minOf(
-                            paddingPx,
-                            (mapView.width / 4).coerceAtLeast(16),
-                            (mapView.height / 4).coerceAtLeast(16)
-                        )
-                        map.animateCamera(
-                            CameraUpdateFactory.newLatLngBounds(bounds, safePadding),
-                            CAMERA_ANIMATION_MS
-                        )
-                    }
+                    val fitAction =
+                        Runnable {
+                            val safePadding =
+                                minOf(
+                                    paddingPx,
+                                    (mapView.width / 4).coerceAtLeast(16),
+                                    (mapView.height / 4).coerceAtLeast(16),
+                                )
+                            map.animateCamera(
+                                CameraUpdateFactory.newLatLngBounds(bounds, safePadding),
+                                CAMERA_ANIMATION_MS,
+                            )
+                        }
                     if (mapView.width > 0 && mapView.height > 0) {
                         fitAction.run()
                     } else {
@@ -400,25 +423,27 @@ fun BusMapView(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .clipToBounds()
+        modifier =
+            modifier
+                .fillMaxSize()
+                .clipToBounds(),
     ) {
         AndroidView(
             factory = { mapView },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
         )
 
         AnimatedVisibility(
             visible = !isMapReady,
             enter = fadeIn(),
-            exit = fadeOut(animationSpec = tween(250))
+            exit = fadeOut(animationSpec = tween(250)),
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
-                contentAlignment = Alignment.Center
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background),
+                contentAlignment = Alignment.Center,
             ) {
                 ShadcnLoading(text = "Loading map...")
             }
@@ -456,10 +481,13 @@ private class BusAnimState(
     var target: LatLng,
     var renderedPosition: LatLng,
     var heading: Float,
-    var animator: ValueAnimator? = null
+    var animator: ValueAnimator? = null,
 )
 
-private fun ensureStyleLayers(context: Context, style: Style) {
+private fun ensureStyleLayers(
+    context: Context,
+    style: Style,
+) {
     if (style.getImage(IMAGE_BUS_IDLE) == null) {
         style.addImage(IMAGE_BUS_IDLE, getBusBitmap(context, includeArrow = false))
     }
@@ -484,8 +512,8 @@ private fun ensureStyleLayers(context: Context, style: Style) {
                 PropertyFactory.lineWidth(4.5f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                PropertyFactory.visibility(Property.VISIBLE)
-            )
+                PropertyFactory.visibility(Property.VISIBLE),
+            ),
         )
     }
 
@@ -498,8 +526,8 @@ private fun ensureStyleLayers(context: Context, style: Style) {
                 PropertyFactory.lineDasharray(arrayOf(3.0f, 2.0f)),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                PropertyFactory.visibility(Property.NONE)
-            )
+                PropertyFactory.visibility(Property.NONE),
+            ),
         )
     }
 
@@ -509,8 +537,8 @@ private fun ensureStyleLayers(context: Context, style: Style) {
                 PropertyFactory.circleRadius(4.5f),
                 PropertyFactory.circleColor(android.graphics.Color.WHITE),
                 PropertyFactory.circleStrokeWidth(2.5f),
-                PropertyFactory.circleStrokeColor(ROUTE_COLOR)
-            )
+                PropertyFactory.circleStrokeColor(ROUTE_COLOR),
+            ),
         )
     }
 
@@ -523,8 +551,8 @@ private fun ensureStyleLayers(context: Context, style: Style) {
                 .withProperties(
                     PropertyFactory.circleRadius(13f),
                     PropertyFactory.circleColor(ROUTE_COLOR),
-                    PropertyFactory.circleOpacity(0.24f)
-                )
+                    PropertyFactory.circleOpacity(0.24f),
+                ),
         )
     }
 
@@ -536,8 +564,8 @@ private fun ensureStyleLayers(context: Context, style: Style) {
                     PropertyFactory.circleRadius(6.5f),
                     PropertyFactory.circleColor(android.graphics.Color.WHITE),
                     PropertyFactory.circleStrokeWidth(3f),
-                    PropertyFactory.circleStrokeColor(ROUTE_COLOR)
-                )
+                    PropertyFactory.circleStrokeColor(ROUTE_COLOR),
+                ),
         )
     }
 
@@ -549,8 +577,8 @@ private fun ensureStyleLayers(context: Context, style: Style) {
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                 PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
                 PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(true)
-            )
+                PropertyFactory.iconIgnorePlacement(true),
+            ),
         )
     }
 }
@@ -559,7 +587,7 @@ private fun syncRoute(
     style: Style,
     state: MapOverlayState,
     routeGeometry: List<LatLng>,
-    stopPositions: List<LatLng>
+    stopPositions: List<LatLng>,
 ) {
     val isFallback = routeGeometry.size < 2
     val rawPoints = if (!isFallback) routeGeometry else stopPositions
@@ -570,23 +598,24 @@ private fun syncRoute(
     state.polylineIsFallback = isFallback
 
     val source = style.getSourceAs<GeoJsonSource>(SOURCE_ROUTE) ?: return
-    val features = if (valid.size < 2) {
-        emptyList()
-    } else {
-        val segments = if (isFallback) listOf(valid) else RouteGeometrySanitizer.sanitizeSegments(valid)
-        segments.mapNotNull { segment ->
-            if (segment.size < 2) return@mapNotNull null
-            val coords = segment.map { Point.fromLngLat(it.longitude, it.latitude) }
-            Feature.fromGeometry(LineString.fromLngLats(coords))
+    val features =
+        if (valid.size < 2) {
+            emptyList()
+        } else {
+            val segments = if (isFallback) listOf(valid) else RouteGeometrySanitizer.sanitizeSegments(valid)
+            segments.mapNotNull { segment ->
+                if (segment.size < 2) return@mapNotNull null
+                val coords = segment.map { Point.fromLngLat(it.longitude, it.latitude) }
+                Feature.fromGeometry(LineString.fromLngLats(coords))
+            }
         }
-    }
     source.setGeoJson(FeatureCollection.fromFeatures(features))
 
     style.getLayer(LAYER_ROUTE)?.setProperties(
-        PropertyFactory.visibility(if (isFallback) Property.NONE else Property.VISIBLE)
+        PropertyFactory.visibility(if (isFallback) Property.NONE else Property.VISIBLE),
     )
     style.getLayer(LAYER_ROUTE_FALLBACK)?.setProperties(
-        PropertyFactory.visibility(if (isFallback) Property.VISIBLE else Property.NONE)
+        PropertyFactory.visibility(if (isFallback) Property.VISIBLE else Property.NONE),
     )
 }
 
@@ -594,26 +623,30 @@ private fun syncStops(
     style: Style,
     state: MapOverlayState,
     stops: List<MapStopData>,
-    selectedStopId: String?
+    selectedStopId: String?,
 ) {
     val valid = stops.filter { isInBengaluru(it.position) }
-    val geometryUnchanged = state.stopItems?.let { existing ->
-        existing.size == valid.size && existing.indices.all { i ->
-            existing[i].id == valid[i].id && existing[i].position == valid[i].position
-        }
-    } == true
+    val geometryUnchanged =
+        state.stopItems?.let { existing ->
+            existing.size == valid.size &&
+                existing.indices.all { i ->
+                    existing[i].id == valid[i].id && existing[i].position == valid[i].position
+                }
+        } == true
 
     if (!geometryUnchanged) {
         state.stopItems = valid
         val source = style.getSourceAs<GeoJsonSource>(SOURCE_STOPS)
         if (source != null) {
-            val features = valid.map { stop ->
-                val feature = Feature.fromGeometry(
-                    Point.fromLngLat(stop.position.longitude, stop.position.latitude)
-                )
-                feature.addStringProperty(PROP_ID, stop.id)
-                feature
-            }
+            val features =
+                valid.map { stop ->
+                    val feature =
+                        Feature.fromGeometry(
+                            Point.fromLngLat(stop.position.longitude, stop.position.latitude),
+                        )
+                    feature.addStringProperty(PROP_ID, stop.id)
+                    feature
+                }
             source.setGeoJson(FeatureCollection.fromFeatures(features))
         }
     }
@@ -631,7 +664,7 @@ private fun syncBuses(
     style: Style,
     state: MapOverlayState,
     buses: List<MapMarkerData>,
-    trackingKey: Int?
+    trackingKey: Int?,
 ) {
     val valid = buses.filter { isInBengaluru(it.position) }
     val validIds = valid.map { it.id }.toSet()
@@ -655,11 +688,12 @@ private fun syncBuses(
     for (bus in valid) {
         val existing = state.busStates[bus.id]
         if (existing == null) {
-            state.busStates[bus.id] = BusAnimState(
-                target = bus.position,
-                renderedPosition = bus.position,
-                heading = bus.heading
-            )
+            state.busStates[bus.id] =
+                BusAnimState(
+                    target = bus.position,
+                    renderedPosition = bus.position,
+                    heading = bus.heading,
+                )
             needsImmediateUpdate = true
             continue
         }
@@ -700,31 +734,36 @@ private fun syncBuses(
         map.animateCamera(
             CameraUpdateFactory.newLatLngZoom(
                 MapLibreLatLng(target.latitude, target.longitude),
-                FOCUS_ZOOM
+                FOCUS_ZOOM,
             ),
-            CAMERA_ANIMATION_MS
+            CAMERA_ANIMATION_MS,
         )
     } else if (state.autoFollow && !isBusVisible(map, target)) {
         map.animateCamera(
             CameraUpdateFactory.newLatLng(MapLibreLatLng(target.latitude, target.longitude)),
-            CAMERA_ANIMATION_MS
+            CAMERA_ANIMATION_MS,
         )
     }
 }
 
-private fun publishBusesGeoJson(style: Style, state: MapOverlayState) {
+private fun publishBusesGeoJson(
+    style: Style,
+    state: MapOverlayState,
+) {
     val source = style.getSourceAs<GeoJsonSource>(SOURCE_BUSES) ?: return
-    val features = state.busStates.entries.map { (id, busState) ->
-        val normalized = ((busState.heading % 360f) + 360f) % 360f
-        val hasHeading = normalized > 1f && normalized < 359f
-        val feature = Feature.fromGeometry(
-            Point.fromLngLat(busState.renderedPosition.longitude, busState.renderedPosition.latitude)
-        )
-        feature.addStringProperty(PROP_ID, id)
-        feature.addStringProperty(PROP_ICON, if (hasHeading) IMAGE_BUS_HEADING else IMAGE_BUS_IDLE)
-        feature.addNumberProperty(PROP_HEADING, if (hasHeading) normalized else 0f)
-        feature
-    }
+    val features =
+        state.busStates.entries.map { (id, busState) ->
+            val normalized = ((busState.heading % 360f) + 360f) % 360f
+            val hasHeading = normalized > 1f && normalized < 359f
+            val feature =
+                Feature.fromGeometry(
+                    Point.fromLngLat(busState.renderedPosition.longitude, busState.renderedPosition.latitude),
+                )
+            feature.addStringProperty(PROP_ID, id)
+            feature.addStringProperty(PROP_ICON, if (hasHeading) IMAGE_BUS_HEADING else IMAGE_BUS_IDLE)
+            feature.addNumberProperty(PROP_HEADING, if (hasHeading) normalized else 0f)
+            feature
+        }
     source.setGeoJson(FeatureCollection.fromFeatures(features))
 }
 
@@ -733,27 +772,30 @@ private fun startBusAnimation(
     state: MapOverlayState,
     busState: BusAnimState,
     start: LatLng,
-    target: LatLng
+    target: LatLng,
 ) {
-    val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = MARKER_ANIMATION_MS
-        interpolator = DecelerateInterpolator()
-        addUpdateListener { valueAnimator ->
-            val fraction = valueAnimator.animatedFraction
-            val lat = start.latitude + (target.latitude - start.latitude) * fraction
-            val lon = start.longitude + (target.longitude - start.longitude) * fraction
-            busState.renderedPosition = LatLng(lat, lon)
-            publishBusesGeoJson(style, state)
-        }
-        addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) {
-                if (busState.animator !== animation) return
-                busState.renderedPosition = target
-                busState.animator = null
+    val animator =
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = MARKER_ANIMATION_MS
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { valueAnimator ->
+                val fraction = valueAnimator.animatedFraction
+                val lat = start.latitude + (target.latitude - start.latitude) * fraction
+                val lon = start.longitude + (target.longitude - start.longitude) * fraction
+                busState.renderedPosition = LatLng(lat, lon)
                 publishBusesGeoJson(style, state)
             }
-        })
-    }
+            addListener(
+                object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (busState.animator !== animation) return
+                        busState.renderedPosition = target
+                        busState.animator = null
+                        publishBusesGeoJson(style, state)
+                    }
+                },
+            )
+        }
     busState.animator = animator
     animator.start()
 }
@@ -774,7 +816,10 @@ private fun computeFitKey(points: List<LatLng>): Int? {
     return 31 * hash + points.size
 }
 
-private fun isBusVisible(map: MapLibreMap, target: LatLng): Boolean {
+private fun isBusVisible(
+    map: MapLibreMap,
+    target: LatLng,
+): Boolean {
     val bounds = map.projection.visibleRegion.latLngBounds
     if (bounds.latitudeNorth <= bounds.latitudeSouth || bounds.longitudeEast <= bounds.longitudeWest) {
         return true
@@ -785,22 +830,27 @@ private fun isBusVisible(map: MapLibreMap, target: LatLng): Boolean {
         target.longitude in (bounds.longitudeWest + lonMargin)..(bounds.longitudeEast - lonMargin)
 }
 
-private fun distanceMeters(from: LatLng, to: LatLng): Double {
+private fun distanceMeters(
+    from: LatLng,
+    to: LatLng,
+): Double {
     val results = FloatArray(1)
     Location.distanceBetween(
         from.latitude,
         from.longitude,
         to.latitude,
         to.longitude,
-        results
+        results,
     )
     return results[0].toDouble()
 }
 
-private fun isInBengaluru(position: LatLng): Boolean =
-    position.latitude in 11.0..15.5 && position.longitude in 75.0..80.0
+private fun isInBengaluru(position: LatLng): Boolean = position.latitude in 11.0..15.5 && position.longitude in 75.0..80.0
 
-private fun getBusBitmap(context: Context, includeArrow: Boolean): Bitmap {
+private fun getBusBitmap(
+    context: Context,
+    includeArrow: Boolean,
+): Bitmap {
     val cached = if (includeArrow) cachedBusHeadingBitmap else cachedBusIdleBitmap
     if (cached != null && !cached.isRecycled) return cached
 
@@ -815,41 +865,47 @@ private fun getBusBitmap(context: Context, includeArrow: Boolean): Bitmap {
     val circleRadius = 14f * density
 
     if (includeArrow) {
-        val arrowPath = Path().apply {
-            moveTo(center, center - circleRadius - (6f * density))
-            lineTo(center - (5f * density), center - circleRadius + (2f * density))
-            lineTo(center + (5f * density), center - circleRadius + (2f * density))
-            close()
-        }
-        val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = brandColor
-        }
+        val arrowPath =
+            Path().apply {
+                moveTo(center, center - circleRadius - (6f * density))
+                lineTo(center - (5f * density), center - circleRadius + (2f * density))
+                lineTo(center + (5f * density), center - circleRadius + (2f * density))
+                close()
+            }
+        val arrowPaint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = brandColor
+            }
         canvas.drawPath(arrowPath, arrowPaint)
     }
 
-    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = android.graphics.Color.argb(35, 0, 0, 0)
-    }
+    val shadowPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = android.graphics.Color.argb(35, 0, 0, 0)
+        }
     canvas.drawCircle(center, center + (1f * density), circleRadius + (1f * density), shadowPaint)
 
-    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = android.graphics.Color.WHITE
-    }
-    val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.8f * density
-        color = brandColor
-    }
+    val bgPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = android.graphics.Color.WHITE
+        }
+    val ringPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.8f * density
+            color = brandColor
+        }
     canvas.drawCircle(center, center, circleRadius, bgPaint)
     canvas.drawCircle(center, center, circleRadius, ringPaint)
 
-    val busPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = iconColor
-    }
+    val busPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = iconColor
+        }
     val bWidth = 11f * density
     val bHeight = 13f * density
     val bLeft = center - (bWidth / 2f)
@@ -862,13 +918,14 @@ private fun getBusBitmap(context: Context, includeArrow: Boolean): Bitmap {
         bTop + bHeight,
         2.5f * density,
         2.5f * density,
-        busPaint
+        busPaint,
     )
 
-    val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = android.graphics.Color.WHITE
-    }
+    val glassPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = android.graphics.Color.WHITE
+        }
     canvas.drawRoundRect(
         bLeft + (1.5f * density),
         bTop + (1.8f * density),
@@ -876,7 +933,7 @@ private fun getBusBitmap(context: Context, includeArrow: Boolean): Bitmap {
         bTop + (5.5f * density),
         1.2f * density,
         1.2f * density,
-        glassPaint
+        glassPaint,
     )
 
     if (includeArrow) {

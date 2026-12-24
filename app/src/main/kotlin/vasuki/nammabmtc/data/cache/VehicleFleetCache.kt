@@ -49,13 +49,14 @@ object VehicleFleetCache {
     }
 
     suspend fun find(query: String): List<VehicleItem>? {
-        val vehicles = try {
-            ensureLoaded()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            return null
-        }
+        val vehicles =
+            try {
+                ensureLoaded()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return null
+            }
 
         val matches = filter(vehicles, query)
         if (matches.isNotEmpty()) return matches
@@ -70,10 +71,12 @@ object VehicleFleetCache {
         }
     }
 
-    fun normalize(value: String): String =
-        value.uppercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+    fun normalize(value: String): String = value.uppercase(Locale.ROOT).filter { it.isLetterOrDigit() }
 
-    private fun filter(vehicles: List<VehicleItem>, query: String): List<VehicleItem> {
+    private fun filter(
+        vehicles: List<VehicleItem>,
+        query: String,
+    ): List<VehicleItem> {
         val key = normalize(query)
         if (key.isEmpty()) return emptyList()
         return vehicles.filter { normalize(it.vehicleRegNo.orEmpty()).contains(key) }
@@ -92,52 +95,53 @@ object VehicleFleetCache {
             fetchAndStore()
         }
 
-    private suspend fun fetchAndStore(): List<VehicleItem> = withContext(Dispatchers.IO) {
-        val response = ApiClient.service.searchVehicle(
-            mapOf("vehicleRegNo" to "AllVehicle", "lan" to "en")
-        )
-        val success = response.isSuccess
-        val code = response.responseCode
-        if (success == false || (code != null && code != 200)) {
-            throw IOException(response.message ?: "BMTC fleet unavailable")
+    private suspend fun fetchAndStore(): List<VehicleItem> =
+        withContext(Dispatchers.IO) {
+            val response =
+                ApiClient.service.searchVehicle(
+                    mapOf("vehicleRegNo" to "AllVehicle", "lan" to "en"),
+                )
+            val success = response.isSuccess
+            val code = response.responseCode
+            if (success == false || (code != null && code != 200)) {
+                throw IOException(response.message ?: "BMTC fleet unavailable")
+            }
+            val items = response.data.orEmpty()
+            if (items.isEmpty()) throw IOException("BMTC fleet response was empty")
+
+            fleet = items
+            fetchedAt = System.currentTimeMillis()
+            prefs()?.edit()?.putLong(KEY_FETCHED_AT, fetchedAt)?.apply()
+            writeToDisk(items)
+            items
         }
-        val items = response.data.orEmpty()
-        if (items.isEmpty()) throw IOException("BMTC fleet response was empty")
 
-        fleet = items
-        fetchedAt = System.currentTimeMillis()
-        prefs()?.edit()?.putLong(KEY_FETCHED_AT, fetchedAt)?.apply()
-        writeToDisk(items)
-        items
-    }
-
-    private suspend fun loadFromDisk(): List<VehicleItem>? = withContext(Dispatchers.IO) {
-        val file = fleetFile() ?: return@withContext null
-        if (!file.exists()) return@withContext null
-        try {
-            val type = object : TypeToken<List<VehicleItem>>() {}.type
-            gson.fromJson<List<VehicleItem>>(file.readText(), type)
-        } catch (_: Exception) {
-            null
-        }?.takeIf { it.isNotEmpty() }
-    }
-
-    private suspend fun writeToDisk(items: List<VehicleItem>) = withContext(Dispatchers.IO) {
-        val target = fleetFile() ?: return@withContext
-        val temp = File(target.parentFile, "${target.name}.tmp")
-        temp.writeText(gson.toJson(items))
-        if (!temp.renameTo(target)) {
-            target.delete()
-            if (!temp.renameTo(target)) temp.delete()
+    private suspend fun loadFromDisk(): List<VehicleItem>? =
+        withContext(Dispatchers.IO) {
+            val file = fleetFile() ?: return@withContext null
+            if (!file.exists()) return@withContext null
+            try {
+                val type = object : TypeToken<List<VehicleItem>>() {}.type
+                gson.fromJson<List<VehicleItem>>(file.readText(), type)
+            } catch (_: Exception) {
+                null
+            }?.takeIf { it.isNotEmpty() }
         }
-    }
 
-    private fun isFresh(): Boolean =
-        System.currentTimeMillis() - fetchedAt < CACHE_TTL_MS
+    private suspend fun writeToDisk(items: List<VehicleItem>) =
+        withContext(Dispatchers.IO) {
+            val target = fleetFile() ?: return@withContext
+            val temp = File(target.parentFile, "${target.name}.tmp")
+            temp.writeText(gson.toJson(items))
+            if (!temp.renameTo(target)) {
+                target.delete()
+                if (!temp.renameTo(target)) temp.delete()
+            }
+        }
 
-    private fun prefs(): SharedPreferences? =
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private fun isFresh(): Boolean = System.currentTimeMillis() - fetchedAt < CACHE_TTL_MS
 
-    private fun fleetFile(): File? =
-        appContext?.let { File(it.filesDir, FILE_NAME) }
+    private fun prefs(): SharedPreferences? = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun fleetFile(): File? = appContext?.let { File(it.filesDir, FILE_NAME) }
 }

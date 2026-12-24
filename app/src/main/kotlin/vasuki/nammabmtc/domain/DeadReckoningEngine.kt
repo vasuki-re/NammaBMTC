@@ -16,18 +16,17 @@ data class SimulatedPositionResult(
     val isCompleted: Boolean,
     val progressFraction: Float,
     val isExpired: Boolean = false,
-    val elapsedSinceEndMillis: Long = 0L
+    val elapsedSinceEndMillis: Long = 0L,
 )
 
 object DeadReckoningEngine {
-
     fun calculate(
         stops: List<RouteStopItem>,
         waypoints: List<LatLng>,
         snapshotTimeMillis: Long,
         currentTimeMillis: Long,
         lastKnownPosition: LatLng? = null,
-        lastKnownHeading: Float? = null
+        lastKnownHeading: Float? = null,
     ): SimulatedPositionResult? {
         if (stops.isEmpty()) return null
 
@@ -42,25 +41,36 @@ object DeadReckoningEngine {
             val actual = EtaParser.parseActualArrivalMillis(stop.actualArrivalTime, snapshotTimeMillis)
             val eta = EtaParser.parseEtaToArrivalMillis(stop.etaStatus, snapshotTimeMillis)
 
-            val resolved = when {
-                actual != null -> actual
-                eta != null -> eta
-                i == 0 -> snapshotTimeMillis
-                else -> {
+            val resolved =
+                when {
+                    actual != null -> {
+                        actual
+                    }
+
+                    eta != null -> {
+                        eta
+                    }
+
+                    i == 0 -> {
+                        snapshotTimeMillis
+                    }
+
+                    else -> {
+                        val prevLoc = LatLng(validStops[i - 1].latitude!!, validStops[i - 1].longitude!!)
+                        val currLoc = LatLng(stop.latitude!!, stop.longitude!!)
+                        val duration = EtaParser.estimateDurationBetweenStopsMillis(prevLoc, currLoc)
+                        lastTime + duration
+                    }
+                }
+
+            val monotonic =
+                if (i > 0 && resolved <= timeline[i - 1]) {
                     val prevLoc = LatLng(validStops[i - 1].latitude!!, validStops[i - 1].longitude!!)
                     val currLoc = LatLng(stop.latitude!!, stop.longitude!!)
-                    val duration = EtaParser.estimateDurationBetweenStopsMillis(prevLoc, currLoc)
-                    lastTime + duration
+                    timeline[i - 1] + EtaParser.estimateDurationBetweenStopsMillis(prevLoc, currLoc)
+                } else {
+                    resolved
                 }
-            }
-
-            val monotonic = if (i > 0 && resolved <= timeline[i - 1]) {
-                val prevLoc = LatLng(validStops[i - 1].latitude!!, validStops[i - 1].longitude!!)
-                val currLoc = LatLng(stop.latitude!!, stop.longitude!!)
-                timeline[i - 1] + EtaParser.estimateDurationBetweenStopsMillis(prevLoc, currLoc)
-            } else {
-                resolved
-            }
 
             timeline[i] = monotonic
             lastTime = monotonic
@@ -77,17 +87,20 @@ object DeadReckoningEngine {
                 nextStopName = firstStop.stationName,
                 previousStopName = null,
                 isCompleted = false,
-                progressFraction = 0f
+                progressFraction = 0f,
             )
         }
 
         if (currentTimeMillis >= timeline.last()) {
             val lastStop = validStops.last()
             val pos = LatLng(lastStop.latitude!!, lastStop.longitude!!)
-            val heading = if (validStops.size >= 2) {
-                val prev = validStops[validStops.size - 2]
-                computeBearing(LatLng(prev.latitude!!, prev.longitude!!), pos)
-            } else 0f
+            val heading =
+                if (validStops.size >= 2) {
+                    val prev = validStops[validStops.size - 2]
+                    computeBearing(LatLng(prev.latitude!!, prev.longitude!!), pos)
+                } else {
+                    0f
+                }
             val elapsedSinceEnd = currentTimeMillis - timeline.last()
             val isExpired = elapsedSinceEnd > 30 * 60 * 1000L
             return SimulatedPositionResult(
@@ -99,7 +112,7 @@ object DeadReckoningEngine {
                 isCompleted = true,
                 progressFraction = 1f,
                 isExpired = isExpired,
-                elapsedSinceEndMillis = elapsedSinceEnd
+                elapsedSinceEndMillis = elapsedSinceEnd,
             )
         }
 
@@ -126,7 +139,7 @@ object DeadReckoningEngine {
             nextStopName = validStops[segIndex + 1].stationName,
             previousStopName = validStops[segIndex].stationName,
             isCompleted = false,
-            progressFraction = alpha
+            progressFraction = alpha,
         )
     }
 
@@ -134,7 +147,7 @@ object DeadReckoningEngine {
         from: LatLng,
         to: LatLng,
         waypoints: List<LatLng>,
-        fraction: Float
+        fraction: Float,
     ): Pair<LatLng, Float> {
         if (waypoints.size < 2) {
             val lat = from.latitude + fraction * (to.latitude - from.latitude)
@@ -146,11 +159,12 @@ object DeadReckoningEngine {
         val startIndex = findClosestWaypointIndex(from, waypoints)
         val endIndex = findClosestWaypointIndex(to, waypoints)
 
-        val subList = if (startIndex <= endIndex) {
-            waypoints.subList(startIndex, endIndex + 1)
-        } else {
-            waypoints.subList(endIndex, startIndex + 1).reversed()
-        }
+        val subList =
+            if (startIndex <= endIndex) {
+                waypoints.subList(startIndex, endIndex + 1)
+            } else {
+                waypoints.subList(endIndex, startIndex + 1).reversed()
+            }
 
         if (subList.size < 2 || RouteGeometrySanitizer.hasDiscontinuity(subList)) {
             val lat = from.latitude + fraction * (to.latitude - from.latitude)
@@ -177,9 +191,12 @@ object DeadReckoningEngine {
         for (i in dists.indices) {
             val segmentDist = dists[i]
             if (accum + segmentDist >= targetDist || i == dists.lastIndex) {
-                val segFraction = if (segmentDist > 0.0) {
-                    ((targetDist - accum) / segmentDist).coerceIn(0.0, 1.0)
-                } else 0.0
+                val segFraction =
+                    if (segmentDist > 0.0) {
+                        ((targetDist - accum) / segmentDist).coerceIn(0.0, 1.0)
+                    } else {
+                        0.0
+                    }
                 val a = subList[i]
                 val b = subList[i + 1]
                 val lat = a.latitude + segFraction * (b.latitude - a.latitude)
@@ -193,7 +210,10 @@ object DeadReckoningEngine {
         return Pair(subList.last(), computeBearing(subList[subList.size - 2], subList.last()))
     }
 
-    private fun findClosestWaypointIndex(target: LatLng, waypoints: List<LatLng>): Int {
+    private fun findClosestWaypointIndex(
+        target: LatLng,
+        waypoints: List<LatLng>,
+    ): Int {
         var closest = 0
         var minDist = Double.MAX_VALUE
         for (i in waypoints.indices) {
@@ -206,7 +226,10 @@ object DeadReckoningEngine {
         return closest
     }
 
-    fun computeBearing(from: LatLng, to: LatLng): Float {
+    fun computeBearing(
+        from: LatLng,
+        to: LatLng,
+    ): Float {
         val lat1 = Math.toRadians(from.latitude)
         val lon1 = Math.toRadians(from.longitude)
         val lat2 = Math.toRadians(to.latitude)

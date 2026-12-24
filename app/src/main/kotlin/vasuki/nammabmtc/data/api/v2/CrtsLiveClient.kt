@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 class CrtsLiveClient(
     private val api: ZophopApiService = ZophopApiClient.service,
-    private val gson: Gson = Gson()
+    private val gson: Gson = Gson(),
 ) {
     private val configMutex = Mutex()
 
@@ -41,49 +41,60 @@ class CrtsLiveClient(
 
     private data class CrtsEndpoint(
         val baseUrl: String,
-        val path: String
+        val path: String,
     )
 
     private data class HandshakeInfo(
         val sid: String,
-        val pingIntervalMs: Long
+        val pingIntervalMs: Long,
     )
 
-    private suspend fun resolveEndpoint(): CrtsEndpoint = configMutex.withLock {
-        val now = System.currentTimeMillis()
-        val existing = cachedEndpoint
-        if (existing != null && now - configFetchedAtMillis < CONFIG_TTL_MS) {
-            return existing
-        }
-        val fetched = try {
-            val config = api.getCrtsConfig(ZophopApiClient.buildMetaJson())
-            val conn = config.connection
-            val base = conn?.baseUrl?.trim()?.trimEnd('/')
-            val path = conn?.path?.trim()?.trimEnd('/')
-            if (!base.isNullOrBlank() && !path.isNullOrBlank()) {
-                CrtsEndpoint(base, path)
-            } else null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
+    private suspend fun resolveEndpoint(): CrtsEndpoint =
+        configMutex.withLock {
+            val now = System.currentTimeMillis()
+            val existing = cachedEndpoint
+            if (existing != null && now - configFetchedAtMillis < CONFIG_TTL_MS) {
+                return existing
+            }
+            val fetched =
+                try {
+                    val config = api.getCrtsConfig(ZophopApiClient.buildMetaJson())
+                    val conn = config.connection
+                    val base = conn?.baseUrl?.trim()?.trimEnd('/')
+                    val path = conn?.path?.trim()?.trimEnd('/')
+                    if (!base.isNullOrBlank() && !path.isNullOrBlank()) {
+                        CrtsEndpoint(base, path)
+                    } else {
+                        null
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+
+            val resolved = fetched ?: existing ?: CrtsEndpoint(DEFAULT_BASE_URL, DEFAULT_PATH)
+            cachedEndpoint = resolved
+            configFetchedAtMillis = if (fetched != null) now else now - CONFIG_TTL_MS + CONFIG_RETRY_MS
+            resolved
         }
 
-        val resolved = fetched ?: existing ?: CrtsEndpoint(DEFAULT_BASE_URL, DEFAULT_PATH)
-        cachedEndpoint = resolved
-        configFetchedAtMillis = if (fetched != null) now else now - CONFIG_TTL_MS + CONFIG_RETRY_MS
-        resolved
-    }
-
-    private fun buildPollingUrl(endpoint: CrtsEndpoint, sid: String? = null): String {
+    private fun buildPollingUrl(
+        endpoint: CrtsEndpoint,
+        sid: String? = null,
+    ): String {
         val base = "${endpoint.baseUrl}${endpoint.path}/?EIO=3&transport=polling"
         return if (sid.isNullOrBlank()) base else "$base&sid=$sid"
     }
 
-    private fun buildWebSocketUrl(endpoint: CrtsEndpoint, sid: String): String {
-        val wsBase = endpoint.baseUrl
-            .replaceFirst("https://", "wss://")
-            .replaceFirst("http://", "ws://")
+    private fun buildWebSocketUrl(
+        endpoint: CrtsEndpoint,
+        sid: String,
+    ): String {
+        val wsBase =
+            endpoint.baseUrl
+                .replaceFirst("https://", "wss://")
+                .replaceFirst("http://", "ws://")
         return "$wsBase${endpoint.path}/?EIO=3&transport=websocket&sid=$sid"
     }
 
@@ -92,202 +103,254 @@ class CrtsLiveClient(
             parseLiveBuses(resObj)
         }
 
-    suspend fun fetchStopRouteEtasOnce(stopId: String, routeId: String): Result<List<V2EtaPayload>> =
+    suspend fun fetchStopRouteEtasOnce(
+        stopId: String,
+        routeId: String,
+    ): Result<List<V2EtaPayload>> =
         fetchOnceInternal("etas:$stopId:$routeId") { resObj ->
             parseEtas(resObj)
         }
 
     private suspend fun <T> fetchOnceInternal(
         ref: String,
-        parser: (JSONObject) -> List<T>
-    ): Result<List<T>> = withContext(Dispatchers.IO) {
-        try {
-            val endpoint = resolveEndpoint()
-            val sessionJar = ZophopApiClient.newSessionCookieJar()
-            val sessionClient = ZophopApiClient.okHttpClient.newBuilder()
-                .cookieJar(sessionJar)
-                .build()
-            val handshake = performHandshake(endpoint, sessionClient)
-            val requestId = UUID.randomUUID().toString().take(8)
-            val payload = JSONObject()
-                .put("requestId", requestId)
-                .put("ref", ref)
-                .toString()
-            val socketMsg = "42" + JSONArray().put("once").put(payload).toString()
-            val framed = "${socketMsg.length}:$socketMsg"
-            val postUrl = buildPollingUrl(endpoint, handshake.sid)
-
-            val postReq = Request.Builder()
-                .url(postUrl)
-                .post(framed.toRequestBody(TEXT_MEDIA_TYPE))
-                .build()
-
-            sessionClient.newCall(postReq).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    throw IOException("CRTS subscribe failed: HTTP ${resp.code}")
-                }
-            }
-
-            val items = mutableListOf<T>()
-            repeat(MAX_POLL_ATTEMPTS) {
-                val pollReq = Request.Builder().url(postUrl).get().build()
-                val raw = sessionClient.newCall(pollReq).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        throw IOException("CRTS poll failed: HTTP ${resp.code}")
-                    }
-                    resp.body?.string().orEmpty()
-                }
-                val packets = parseEngineIoPackets(raw)
-                var matched = false
-                for (packet in packets) {
-                    val inner = extractMessagePayload(packet) ?: continue
-                    if (inner.optString("ref") == ref) {
-                        val resObj = inner.optJSONObject("res")
-                            ?: return@withContext Result.failure(IOException("CRTS response missing payload"))
-                        items.clear()
-                        items.addAll(parser(resObj))
-                        matched = true
-                        break
-                    }
-                }
-                if (matched) {
-                    return@withContext Result.success(items)
-                }
-                delay(200L)
-            }
-            Result.failure(IOException("CRTS response timed out"))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    fun observeRouteBuses(routeId: String): Flow<List<V2LiveBusPayload>> = callbackFlow {
-        val ref = "routes:$routeId"
-        val busState = LinkedHashMap<String, V2LiveBusPayload>()
-        val closedByUs = AtomicBoolean(false)
-        val webSocketRef = AtomicReference<WebSocket?>(null)
-
-        val job = launch(Dispatchers.IO) {
-            while (isActive && !closedByUs.get()) {
+        parser: (JSONObject) -> List<T>,
+    ): Result<List<T>> =
+        withContext(Dispatchers.IO) {
+            try {
                 val endpoint = resolveEndpoint()
                 val sessionJar = ZophopApiClient.newSessionCookieJar()
-                val sessionHttpClient = ZophopApiClient.okHttpClient.newBuilder()
-                    .cookieJar(sessionJar)
-                    .build()
-                val sessionWsClient = ZophopApiClient.webSocketClient.newBuilder()
-                    .cookieJar(sessionJar)
-                    .readTimeout(0, TimeUnit.MILLISECONDS)
-                    .pingInterval(0, TimeUnit.SECONDS)
-                    .build()
-                val handshake = try {
-                    performHandshake(endpoint, sessionHttpClient)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-                if (handshake == null) {
-                    delay(RECONNECT_DELAY_MS)
-                    continue
-                }
-
-                val upgraded = AtomicBoolean(false)
-                val socketClosed = AtomicBoolean(false)
+                val sessionClient =
+                    ZophopApiClient.okHttpClient
+                        .newBuilder()
+                        .cookieJar(sessionJar)
+                        .build()
+                val handshake = performHandshake(endpoint, sessionClient)
                 val requestId = UUID.randomUUID().toString().take(8)
-                val subPayload = JSONObject()
-                    .put("requestId", requestId)
-                    .put("ref", ref)
-                    .toString()
-                val subPacket = "42" + JSONArray().put("subscribe").put(subPayload).toString()
+                val payload =
+                    JSONObject()
+                        .put("requestId", requestId)
+                        .put("ref", ref)
+                        .toString()
+                val socketMsg = "42" + JSONArray().put("once").put(payload).toString()
+                val framed = "${socketMsg.length}:$socketMsg"
+                val postUrl = buildPollingUrl(endpoint, handshake.sid)
 
-                val wsReq = Request.Builder().url(buildWebSocketUrl(endpoint, handshake.sid)).build()
-                webSocketRef.set(sessionWsClient.newWebSocket(wsReq, object : WebSocketListener() {
-                    override fun onOpen(webSocket: WebSocket, response: Response) {
-                        webSocket.send("2probe")
+                val postReq =
+                    Request
+                        .Builder()
+                        .url(postUrl)
+                        .post(framed.toRequestBody(TEXT_MEDIA_TYPE))
+                        .build()
+
+                sessionClient.newCall(postReq).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IOException("CRTS subscribe failed: HTTP ${resp.code}")
                     }
+                }
 
-                    override fun onMessage(webSocket: WebSocket, text: String) {
-                        when {
-                            text == "3probe" -> {
-                                upgraded.set(true)
-                                webSocket.send("5")
-                                webSocket.send(subPacket)
+                val items = mutableListOf<T>()
+                repeat(MAX_POLL_ATTEMPTS) {
+                    val pollReq =
+                        Request
+                            .Builder()
+                            .url(postUrl)
+                            .get()
+                            .build()
+                    val raw =
+                        sessionClient.newCall(pollReq).execute().use { resp ->
+                            if (!resp.isSuccessful) {
+                                throw IOException("CRTS poll failed: HTTP ${resp.code}")
                             }
-                            text.startsWith("42") -> {
-                                val inner = extractMessagePayload(text) ?: return
-                                if (inner.optString("ref") != ref) return
-                                val resObj = inner.optJSONObject("res") ?: return
-                                synchronized(busState) {
-                                    applyBusDelta(busState, resObj)
-                                    val fresh = filterFreshBuses(busState.values)
-                                    trySend(fresh)
-                                }
-                            }
+                            resp.body?.string().orEmpty()
+                        }
+                    val packets = parseEngineIoPackets(raw)
+                    var matched = false
+                    for (packet in packets) {
+                        val inner = extractMessagePayload(packet) ?: continue
+                        if (inner.optString("ref") == ref) {
+                            val resObj =
+                                inner.optJSONObject("res")
+                                    ?: return@withContext Result.failure(IOException("CRTS response missing payload"))
+                            items.clear()
+                            items.addAll(parser(resObj))
+                            matched = true
+                            break
                         }
                     }
-
-                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                        socketClosed.set(true)
+                    if (matched) {
+                        return@withContext Result.success(items)
                     }
-
-                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                        socketClosed.set(true)
-                    }
-                }))
-
-                var elapsedMs = 0L
-                var lastPingAtMs = System.currentTimeMillis()
-                val pingInterval = handshake.pingIntervalMs.coerceIn(10_000L, 45_000L)
-                while (isActive && !closedByUs.get() && !socketClosed.get()) {
-                    delay(1_000L)
-                    elapsedMs += 1_000L
-                    if (!upgraded.get() && elapsedMs >= 6_000L) {
-                        break
-                    }
-                    val now = System.currentTimeMillis()
-                    if (upgraded.get() && now - lastPingAtMs >= pingInterval) {
-                        lastPingAtMs = now
-                        webSocketRef.get()?.send("2")
-                    }
+                    delay(200L)
                 }
-
-                webSocketRef.getAndSet(null)?.close(1000, "reconnect")
-
-                if (!upgraded.get() && isActive && !closedByUs.get()) {
-                    fetchRouteBusesOnce(routeId).onSuccess { buses ->
-                        trySend(buses)
-                    }
-                    delay(POLL_FALLBACK_INTERVAL_MS)
-                } else if (isActive && !closedByUs.get()) {
-                    delay(RECONNECT_DELAY_MS)
-                }
+                Result.failure(IOException("CRTS response timed out"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
             }
         }
 
-        awaitClose {
-            closedByUs.set(true)
-            job.cancel()
-            webSocketRef.getAndSet(null)?.close(1000, "closed")
-        }
-    }
+    fun observeRouteBuses(routeId: String): Flow<List<V2LiveBusPayload>> =
+        callbackFlow {
+            val ref = "routes:$routeId"
+            val busState = LinkedHashMap<String, V2LiveBusPayload>()
+            val closedByUs = AtomicBoolean(false)
+            val webSocketRef = AtomicReference<WebSocket?>(null)
 
-    private fun performHandshake(endpoint: CrtsEndpoint, client: OkHttpClient): HandshakeInfo {
+            val job =
+                launch(Dispatchers.IO) {
+                    while (isActive && !closedByUs.get()) {
+                        val endpoint = resolveEndpoint()
+                        val sessionJar = ZophopApiClient.newSessionCookieJar()
+                        val sessionHttpClient =
+                            ZophopApiClient.okHttpClient
+                                .newBuilder()
+                                .cookieJar(sessionJar)
+                                .build()
+                        val sessionWsClient =
+                            ZophopApiClient.webSocketClient
+                                .newBuilder()
+                                .cookieJar(sessionJar)
+                                .readTimeout(0, TimeUnit.MILLISECONDS)
+                                .pingInterval(0, TimeUnit.SECONDS)
+                                .build()
+                        val handshake =
+                            try {
+                                performHandshake(endpoint, sessionHttpClient)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                null
+                            }
+                        if (handshake == null) {
+                            delay(RECONNECT_DELAY_MS)
+                            continue
+                        }
+
+                        val upgraded = AtomicBoolean(false)
+                        val socketClosed = AtomicBoolean(false)
+                        val requestId = UUID.randomUUID().toString().take(8)
+                        val subPayload =
+                            JSONObject()
+                                .put("requestId", requestId)
+                                .put("ref", ref)
+                                .toString()
+                        val subPacket = "42" + JSONArray().put("subscribe").put(subPayload).toString()
+
+                        val wsReq = Request.Builder().url(buildWebSocketUrl(endpoint, handshake.sid)).build()
+                        webSocketRef.set(
+                            sessionWsClient.newWebSocket(
+                                wsReq,
+                                object : WebSocketListener() {
+                                    override fun onOpen(
+                                        webSocket: WebSocket,
+                                        response: Response,
+                                    ) {
+                                        webSocket.send("2probe")
+                                    }
+
+                                    override fun onMessage(
+                                        webSocket: WebSocket,
+                                        text: String,
+                                    ) {
+                                        when {
+                                            text == "3probe" -> {
+                                                upgraded.set(true)
+                                                webSocket.send("5")
+                                                webSocket.send(subPacket)
+                                            }
+
+                                            text.startsWith("42") -> {
+                                                val inner = extractMessagePayload(text) ?: return
+                                                if (inner.optString("ref") != ref) return
+                                                val resObj = inner.optJSONObject("res") ?: return
+                                                synchronized(busState) {
+                                                    applyBusDelta(busState, resObj)
+                                                    val fresh = filterFreshBuses(busState.values)
+                                                    trySend(fresh)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    override fun onFailure(
+                                        webSocket: WebSocket,
+                                        t: Throwable,
+                                        response: Response?,
+                                    ) {
+                                        socketClosed.set(true)
+                                    }
+
+                                    override fun onClosed(
+                                        webSocket: WebSocket,
+                                        code: Int,
+                                        reason: String,
+                                    ) {
+                                        socketClosed.set(true)
+                                    }
+                                },
+                            ),
+                        )
+
+                        var elapsedMs = 0L
+                        var lastPingAtMs = System.currentTimeMillis()
+                        val pingInterval = handshake.pingIntervalMs.coerceIn(10_000L, 45_000L)
+                        while (isActive && !closedByUs.get() && !socketClosed.get()) {
+                            delay(1_000L)
+                            elapsedMs += 1_000L
+                            if (!upgraded.get() && elapsedMs >= 6_000L) {
+                                break
+                            }
+                            val now = System.currentTimeMillis()
+                            if (upgraded.get() && now - lastPingAtMs >= pingInterval) {
+                                lastPingAtMs = now
+                                webSocketRef.get()?.send("2")
+                            }
+                        }
+
+                        webSocketRef.getAndSet(null)?.close(1000, "reconnect")
+
+                        if (!upgraded.get() && isActive && !closedByUs.get()) {
+                            fetchRouteBusesOnce(routeId).onSuccess { buses ->
+                                trySend(buses)
+                            }
+                            delay(POLL_FALLBACK_INTERVAL_MS)
+                        } else if (isActive && !closedByUs.get()) {
+                            delay(RECONNECT_DELAY_MS)
+                        }
+                    }
+                }
+
+            awaitClose {
+                closedByUs.set(true)
+                job.cancel()
+                webSocketRef.getAndSet(null)?.close(1000, "closed")
+            }
+        }
+
+    private fun performHandshake(
+        endpoint: CrtsEndpoint,
+        client: OkHttpClient,
+    ): HandshakeInfo {
         val url = buildPollingUrl(endpoint)
-        val req = Request.Builder().url(url).get().build()
-        val raw = client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IOException("CRTS handshake failed: HTTP ${resp.code}")
+        val req =
+            Request
+                .Builder()
+                .url(url)
+                .get()
+                .build()
+        val raw =
+            client.newCall(req).execute().use { resp ->
+                check(resp.isSuccessful) { "CRTS handshake failed: HTTP ${resp.code}" }
+                resp.body?.string().orEmpty()
             }
-            resp.body?.string().orEmpty()
-        }
-        val firstPacket = parseEngineIoPackets(raw).firstOrNull()
-            ?: throw IOException("Empty CRTS handshake response")
+        val firstPacket =
+            parseEngineIoPackets(raw).firstOrNull()
+                ?: error("Empty CRTS handshake response")
         val jsonText = firstPacket.removePrefix("0")
         val obj = JSONObject(jsonText)
         val sid = obj.optString("sid")
-        if (sid.isBlank()) throw IOException("Missing CRTS sid")
+        check(sid.isNotBlank()) { "Missing CRTS sid" }
         val pingInterval = obj.optLong("pingInterval", 25_000L)
         return HandshakeInfo(sid, pingInterval)
     }
@@ -329,7 +392,10 @@ class CrtsLiveClient(
         return filterFreshBuses(map.values)
     }
 
-    private fun applyBusDelta(target: MutableMap<String, V2LiveBusPayload>, resObj: JSONObject) {
+    private fun applyBusDelta(
+        target: MutableMap<String, V2LiveBusPayload>,
+        resObj: JSONObject,
+    ) {
         val keys = resObj.keys()
         while (keys.hasNext()) {
             val key = keys.next()
@@ -338,11 +404,12 @@ class CrtsLiveClient(
                 target.remove(key)
                 continue
             }
-            val json = when (value) {
-                is String -> value
-                is JSONObject -> value.toString()
-                else -> continue
-            }
+            val json =
+                when (value) {
+                    is String -> value
+                    is JSONObject -> value.toString()
+                    else -> continue
+                }
             if (json.isBlank() || json == "null") {
                 target.remove(key)
                 continue
@@ -356,14 +423,15 @@ class CrtsLiveClient(
 
     private fun filterFreshBuses(buses: Collection<V2LiveBusPayload>): List<V2LiveBusPayload> {
         val now = System.currentTimeMillis()
-        return buses.filter { bus ->
-            val lat = bus.latitude
-            val lon = bus.longitude
-            val ts = bus.timestampMillis
-            val validCoords = lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0
-            val validAge = ts != null && (now - ts) in -MAX_FUTURE_SKEW_MS..MAX_BUS_AGE_MS
-            validCoords && validAge
-        }.distinctBy { it.vehicleNumber?.uppercase() ?: "${it.latitude},${it.longitude}" }
+        return buses
+            .filter { bus ->
+                val lat = bus.latitude
+                val lon = bus.longitude
+                val ts = bus.timestampMillis
+                val validCoords = lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0
+                val validAge = ts != null && (now - ts) in -MAX_FUTURE_SKEW_MS..MAX_BUS_AGE_MS
+                validCoords && validAge
+            }.distinctBy { it.vehicleNumber?.uppercase() ?: "${it.latitude},${it.longitude}" }
     }
 
     private fun parseEtas(resObj: JSONObject): List<V2EtaPayload> {
@@ -373,11 +441,12 @@ class CrtsLiveClient(
         while (keys.hasNext()) {
             val key = keys.next()
             val value = resObj.opt(key) ?: continue
-            val json = when (value) {
-                is String -> value
-                is JSONObject -> value.toString()
-                else -> continue
-            }
+            val json =
+                when (value) {
+                    is String -> value
+                    is JSONObject -> value.toString()
+                    else -> continue
+                }
             val parsed = runCatching { gson.fromJson(json, V2EtaPayload::class.java) }.getOrNull() ?: continue
             val ts = parsed.timestampMillis
             if (ts != null && (now - ts) in -MAX_FUTURE_SKEW_MS..MAX_BUS_AGE_MS) {

@@ -5,19 +5,19 @@ import android.content.SharedPreferences
 
 data class RecentRouteItem(
     val routeNo: String,
-    val routeParentId: Int? = null
+    val routeParentId: Int? = null,
 )
 
-class RecentSearchesRepository(context: Context) {
+class RecentSearchesRepository(
+    context: Context,
+) {
     private val prefs: SharedPreferences = context.getSharedPreferences("bmtc_recent_searches", Context.MODE_PRIVATE)
 
     companion object {
         private const val MAX_RECENTS = 5
     }
 
-    fun getRecentVehicles(): List<String> {
-        return loadList("recent_vehicles").take(MAX_RECENTS)
-    }
+    fun getRecentVehicles(): List<String> = loadList("recent_vehicles").take(MAX_RECENTS)
 
     fun addRecentVehicle(vehicleNo: String) {
         val trimmed = vehicleNo.trim().uppercase()
@@ -38,16 +38,27 @@ class RecentSearchesRepository(context: Context) {
                 if (rNo.isNotEmpty()) RecentRouteItem(rNo, parentId) else null
             } else if (parts.size == 1 && parts[0].isNotBlank()) {
                 RecentRouteItem(parts[0].trim().uppercase(), null)
-            } else null
+            } else {
+                null
+            }
         }
     }
 
-    fun addRecentRoute(routeNo: String, routeParentId: Int? = null) {
+    fun addRecentRoute(
+        routeNo: String,
+        routeParentId: Int? = null,
+    ) {
         val trimmed = routeNo.trim().uppercase()
         if (trimmed.isEmpty()) return
         val serialized = if (routeParentId != null) "$trimmed|#|$routeParentId" else trimmed
         val current = loadList("recent_routes").toMutableList()
-        current.removeAll { it.split("|#|").firstOrNull()?.trim()?.uppercase() == trimmed }
+        current.removeAll {
+            it
+                .split("|#|")
+                .firstOrNull()
+                ?.trim()
+                ?.uppercase() == trimmed
+        }
         current.add(0, serialized)
         saveList("recent_routes", current.take(MAX_RECENTS))
     }
@@ -60,7 +71,10 @@ class RecentSearchesRepository(context: Context) {
         }
     }
 
-    fun addRecentJourney(origin: String, destination: String) {
+    fun addRecentJourney(
+        origin: String,
+        destination: String,
+    ) {
         val o = origin.trim()
         val d = destination.trim()
         if (o.isEmpty() || d.isEmpty()) return
@@ -82,7 +96,10 @@ class RecentSearchesRepository(context: Context) {
         return items
     }
 
-    private fun saveList(key: String, list: List<String>) {
+    private fun saveList(
+        key: String,
+        list: List<String>,
+    ) {
         val serialized = list.take(MAX_RECENTS).joinToString(",;;,")
         prefs.edit().putString(key, serialized).apply()
     }

@@ -22,7 +22,10 @@ object ZophopApiClient {
     private class InMemoryCookieJar : CookieJar {
         private val store = ConcurrentHashMap<String, MutableMap<String, Cookie>>()
 
-        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        override fun saveFromResponse(
+            url: HttpUrl,
+            cookies: List<Cookie>,
+        ) {
             val hostCookies = store.getOrPut(url.host) { ConcurrentHashMap() }
             val now = System.currentTimeMillis()
             for (cookie in cookies) {
@@ -55,30 +58,35 @@ object ZophopApiClient {
     fun newSessionCookieJar(): CookieJar = InMemoryCookieJar()
 
     val okHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        OkHttpClient
+            .Builder()
             .cookieJar(InMemoryCookieJar())
             .addInterceptor { chain ->
-                val request = chain.request().newBuilder()
-                    .header("User-Agent", "okhttp/4.12.0")
-                    .header("Accept", "application/json")
-                    .build()
+                val request =
+                    chain
+                        .request()
+                        .newBuilder()
+                        .header("User-Agent", "okhttp/4.12.0")
+                        .header("Accept", "application/json")
+                        .build()
                 chain.proceed(request)
-            }
-            .connectTimeout(8, TimeUnit.SECONDS)
+            }.connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .build()
     }
 
     val webSocketClient: OkHttpClient by lazy {
-        okHttpClient.newBuilder()
+        okHttpClient
+            .newBuilder()
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .pingInterval(25, TimeUnit.SECONDS)
             .build()
     }
 
     private val retrofit: Retrofit by lazy {
-        Retrofit.Builder()
+        Retrofit
+            .Builder()
             .baseUrl(BASE_URL)
             .client(okHttpClient)
             .addConverterFactory(GsonConverterFactory.create())
@@ -100,18 +108,5 @@ object ZophopApiClient {
             .toString()
     }
 
-    fun buildBulkMeta(): V2BulkRouteDetailsMeta {
-        val model = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
-        return V2BulkRouteDetailsMeta(
-            androidModel = model,
-            androidVersionCode = ANDROID_VERSION_CODE,
-            city = CITY,
-            language = "en",
-            osVersion = Build.VERSION.SDK_INT,
-            userId = ""
-        )
-    }
-
-    fun currentDayName(): String =
-        SimpleDateFormat("EEEE", Locale.US).format(Date())
+    fun currentDayName(): String = SimpleDateFormat("EEEE", Locale.US).format(Date())
 }

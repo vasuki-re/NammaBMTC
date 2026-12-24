@@ -15,29 +15,32 @@ import androidx.core.content.ContextCompat
 import vasuki.nammabmtc.MainActivity
 import vasuki.nammabmtc.R
 
-class StalkerNotificationHelper(context: Context) {
-
+class StalkerNotificationHelper(
+    context: Context,
+) {
     private val appContext = context.applicationContext
     private val notificationManager =
         appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     fun ensureChannels() {
-        val liveChannel = NotificationChannel(
-            CHANNEL_LIVE_ID,
-            "Bus Stalker Live Status",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Ongoing ETA updates while stalking a bus"
-            setShowBadge(false)
-        }
+        val liveChannel =
+            NotificationChannel(
+                CHANNEL_LIVE_ID,
+                "Bus Stalker Live Status",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Ongoing ETA updates while stalking a bus"
+                setShowBadge(false)
+            }
 
-        val alertsChannel = NotificationChannel(
-            CHANNEL_ALERTS_ID,
-            "Bus Stalker Stop & Arrival Alerts",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Alerts when a stalked bus reaches stops or arrives at your target"
-        }
+        val alertsChannel =
+            NotificationChannel(
+                CHANNEL_ALERTS_ID,
+                "Bus Stalker Stop & Arrival Alerts",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Alerts when a stalked bus reaches stops or arrives at your target"
+            }
 
         notificationManager.createNotificationChannel(liveChannel)
         notificationManager.createNotificationChannel(alertsChannel)
@@ -46,54 +49,72 @@ class StalkerNotificationHelper(context: Context) {
     fun buildOngoingNotification(state: StalkerState): Notification {
         ensureChannels()
         val target = state.target
-        val title = when (target) {
-            is StalkerTarget.Vehicle -> {
-                val route = target.routeNo?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-                "Stalking ${target.vehicleRegNo}$route"
-            }
-            is StalkerTarget.Route -> {
-                val bus = state.trackedVehicleRegNo?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-                "Stalking ${target.routeNo}$bus"
-            }
-            null -> "Bus Stalker Active"
-        }
+        val title =
+            when (target) {
+                is StalkerTarget.Vehicle -> {
+                    val route =
+                        target.routeNo
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { " · $it" }
+                            .orEmpty()
+                    "Stalking ${target.vehicleRegNo}$route"
+                }
 
-        val etaPart = when (val mins = state.etaMinutesToTarget) {
-            null -> state.statusText.ifBlank { "Checking live bus ETA..." }
-            0 -> "Arriving now at ${target?.targetStationName.orEmpty()}"
-            1 -> "In ~1 min to ${target?.targetStationName.orEmpty()}"
-            else -> "In ~$mins mins to ${target?.targetStationName.orEmpty()}"
-        }
+                is StalkerTarget.Route -> {
+                    val bus =
+                        state.trackedVehicleRegNo
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { " · $it" }
+                            .orEmpty()
+                    "Stalking ${target.routeNo}$bus"
+                }
 
-        val detailLines = buildList {
-            add(etaPart)
-            state.stopsRemaining?.let { remaining ->
-                if (remaining > 0) {
-                    add("$remaining stop${if (remaining == 1) "" else "s"} away")
+                null -> {
+                    "Bus Stalker Active"
                 }
             }
-            state.currentStopName?.takeIf { it.isNotBlank() }?.let {
-                add("Current: $it")
+
+        val etaPart =
+            when (val mins = state.etaMinutesToTarget) {
+                null -> state.statusText.ifBlank { "Checking live bus ETA..." }
+                0 -> "Arriving now at ${target?.targetStationName.orEmpty()}"
+                1 -> "In ~1 min to ${target?.targetStationName.orEmpty()}"
+                else -> "In ~$mins mins to ${target?.targetStationName.orEmpty()}"
             }
-            state.etaClockTime?.takeIf { it.isNotBlank() }?.let {
-                add("ETA: $it")
+
+        val detailLines =
+            buildList {
+                add(etaPart)
+                state.stopsRemaining?.let { remaining ->
+                    if (remaining > 0) {
+                        add("$remaining stop${if (remaining == 1) "" else "s"} away")
+                    }
+                }
+                state.currentStopName?.takeIf { it.isNotBlank() }?.let {
+                    add("Current: $it")
+                }
+                state.etaClockTime?.takeIf { it.isNotBlank() }?.let {
+                    add("ETA: $it")
+                }
             }
-        }
         val expandedText = detailLines.joinToString(" · ")
 
-        val stopIntent = Intent(appContext, BusStalkerService::class.java).apply {
-            action = BusStalkerService.ACTION_STOP
-        }
-        val stopPendingIntent = PendingIntent.getService(
-            appContext,
-            REQ_STOP,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val stopIntent =
+            Intent(appContext, BusStalkerService::class.java).apply {
+                action = BusStalkerService.ACTION_STOP
+            }
+        val stopPendingIntent =
+            PendingIntent.getService(
+                appContext,
+                REQ_STOP,
+                stopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
 
         val contentPendingIntent = buildContentIntent(target)
 
-        return NotificationCompat.Builder(appContext, CHANNEL_LIVE_ID)
+        return NotificationCompat
+            .Builder(appContext, CHANNEL_LIVE_ID)
             .setSmallIcon(R.drawable.ic_notification_logo)
             .setContentTitle(title)
             .setContentText(etaPart)
@@ -112,22 +133,24 @@ class StalkerNotificationHelper(context: Context) {
         title: String,
         body: String,
         target: StalkerTarget?,
-        silentUpdate: Boolean = false
+        silentUpdate: Boolean = false,
     ) {
         if (!hasPostPermission()) return
         ensureChannels()
 
-        val notification = NotificationCompat.Builder(appContext, CHANNEL_ALERTS_ID)
-            .setSmallIcon(R.drawable.ic_notification_logo)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setAutoCancel(true)
-            .setSilent(silentUpdate)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setContentIntent(buildContentIntent(target))
-            .build()
+        val notification =
+            NotificationCompat
+                .Builder(appContext, CHANNEL_ALERTS_ID)
+                .setSmallIcon(R.drawable.ic_notification_logo)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setSilent(silentUpdate)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setContentIntent(buildContentIntent(target))
+                .build()
 
         NotificationManagerCompat.from(appContext).notify(NOTIFICATION_ID_ALERT, notification)
     }
@@ -141,41 +164,45 @@ class StalkerNotificationHelper(context: Context) {
     }
 
     private fun buildContentIntent(target: StalkerTarget?): PendingIntent {
-        val intent = Intent(appContext, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            when (target) {
-                is StalkerTarget.Vehicle -> {
-                    putExtra(EXTRA_STALK_MODE, StalkerMode.VEHICLE.name)
-                    putExtra(EXTRA_VEHICLE_ID, target.vehicleId)
-                    putExtra(EXTRA_VEHICLE_REG_NO, target.vehicleRegNo)
+        val intent =
+            Intent(appContext, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                when (target) {
+                    is StalkerTarget.Vehicle -> {
+                        putExtra(EXTRA_STALK_MODE, StalkerMode.VEHICLE.name)
+                        putExtra(EXTRA_VEHICLE_ID, target.vehicleId)
+                        putExtra(EXTRA_VEHICLE_REG_NO, target.vehicleRegNo)
+                    }
+
+                    is StalkerTarget.Route -> {
+                        putExtra(EXTRA_STALK_MODE, StalkerMode.ROUTE.name)
+                        putExtra(EXTRA_ROUTE_NO, target.routeNo)
+                        putExtra(EXTRA_ROUTE_PARENT_ID, target.routeParentId)
+                        putExtra(EXTRA_DIRECTION, target.direction)
+                    }
+
+                    null -> {
+                        Unit
+                    }
                 }
-                is StalkerTarget.Route -> {
-                    putExtra(EXTRA_STALK_MODE, StalkerMode.ROUTE.name)
-                    putExtra(EXTRA_ROUTE_NO, target.routeNo)
-                    putExtra(EXTRA_ROUTE_PARENT_ID, target.routeParentId)
-                    putExtra(EXTRA_DIRECTION, target.direction)
-                }
-                null -> Unit
             }
-        }
         return PendingIntent.getActivity(
             appContext,
             REQ_CONTENT,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
 
-    private fun hasPostPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    private fun hasPostPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 appContext,
-                Manifest.permission.POST_NOTIFICATIONS
+                Manifest.permission.POST_NOTIFICATIONS,
             ) == PackageManager.PERMISSION_GRANTED
         } else {
             true
         }
-    }
 
     companion object {
         const val CHANNEL_LIVE_ID = "stalker_live"

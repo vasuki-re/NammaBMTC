@@ -9,30 +9,33 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import vasuki.nammabmtc.data.model.PresetItem
 
-class PresetsRepository(context: Context) {
-
+class PresetsRepository(
+    context: Context,
+) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("bmtc_presets", Context.MODE_PRIVATE)
     private val gson = Gson()
 
-    private val initialPresets: List<PresetItem> = runCatching {
-        val raw = prefs.getString(KEY_PRESETS, null)
-        if (raw.isNullOrEmpty()) {
-            emptyList<PresetItem>()
-        } else {
-            gson.fromJson<List<PresetItem>>(raw, PRESET_LIST_TYPE)
-        }
-    }.getOrDefault(emptyList())
+    private val initialPresets: List<PresetItem> =
+        runCatching {
+            val raw = prefs.getString(KEY_PRESETS, null)
+            if (raw.isNullOrEmpty()) {
+                emptyList<PresetItem>()
+            } else {
+                gson.fromJson<List<PresetItem>>(raw, PRESET_LIST_TYPE)
+            }
+        }.getOrDefault(emptyList())
 
     private val _presets = MutableStateFlow(initialPresets)
     val presets: StateFlow<List<PresetItem>> = _presets.asStateFlow()
 
     fun upsert(item: PresetItem) {
-        val updated = if (_presets.value.any { it.id == item.id }) {
-            _presets.value.map { if (it.id == item.id) item else it }
-        } else {
-            listOf(item) + _presets.value
-        }
+        val updated =
+            if (_presets.value.any { it.id == item.id }) {
+                _presets.value.map { if (it.id == item.id) item else it }
+            } else {
+                listOf(item) + _presets.value
+            }
         persist(updated.sortedByDescending { it.createdAt })
     }
 
@@ -47,15 +50,24 @@ class PresetsRepository(context: Context) {
         persist((_presets.value + item).sortedByDescending { it.createdAt })
     }
 
-    fun setPinned(id: String, value: Boolean) {
+    fun setPinned(
+        id: String,
+        value: Boolean,
+    ) {
         updateItem(id) { it.copy(pinned = value) }
     }
 
-    fun setCollapsed(id: String, value: Boolean) {
+    fun setCollapsed(
+        id: String,
+        value: Boolean,
+    ) {
         updateItem(id) { it.copy(collapsed = value) }
     }
 
-    private fun updateItem(id: String, transform: (PresetItem) -> PresetItem) {
+    private fun updateItem(
+        id: String,
+        transform: (PresetItem) -> PresetItem,
+    ) {
         persist(_presets.value.map { if (it.id == id) transform(it) else it })
     }
 

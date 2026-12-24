@@ -23,8 +23,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDownload
@@ -46,7 +46,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import java.util.Locale
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +67,8 @@ import vasuki.nammabmtc.data.model.PresetRoute
 import vasuki.nammabmtc.ui.components.ShadcnButton
 import vasuki.nammabmtc.ui.components.ShadcnCard
 import vasuki.nammabmtc.ui.components.ShadcnEmptyState
+import java.util.Locale
+
 @Composable
 fun PresetsScreen(
     viewModel: PresetsViewModel,
@@ -75,7 +76,7 @@ fun PresetsScreen(
     onApplyJourney: (String, String) -> Unit,
     onApplyRoute: (PresetRoute) -> Unit,
     onApplyVehicle: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val presets by viewModel.presets.collectAsState()
     val editState by viewModel.editState.collectAsState()
@@ -103,49 +104,52 @@ fun PresetsScreen(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 ShadcnButton(
                     text = "New Preset",
                     onClick = viewModel::startNewPreset,
                     modifier = Modifier.weight(1f),
-                    leadingIcon = Icons.Default.Add
+                    leadingIcon = Icons.Default.Add,
                 )
                 ShadcnButton(
                     text = if (isAnySyncing) "Syncing..." else "Sync",
                     onClick = viewModel::syncAllPinnedPresets,
                     enabled = !isAnySyncing,
-                    leadingIcon = Icons.Default.Sync
+                    leadingIcon = Icons.Default.Sync,
                 )
                 IconButton(
                     onClick = { showScheduleSheet = true },
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Schedule,
                         contentDescription = "Daily Prefetch Schedule",
-                        tint = if (scheduleState.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (scheduleState.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             if (scheduleState.enabled) {
                 val isPm = scheduleState.hour >= 12
-                val h12 = when (val h = scheduleState.hour % 12) {
-                    0 -> 12
-                    else -> h
-                }
+                val h12 =
+                    when (val h = scheduleState.hour % 12) {
+                        0 -> 12
+                        else -> h
+                    }
                 val timeText = String.format(Locale.US, "%02d:%02d %s", h12, scheduleState.minute, if (isPm) "PM" else "AM")
                 Spacer(modifier = Modifier.size(4.dp))
                 Text(
@@ -154,7 +158,7 @@ fun PresetsScreen(
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             if (presets.isNotEmpty()) {
@@ -164,7 +168,7 @@ fun PresetsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -172,19 +176,19 @@ fun PresetsScreen(
             ShadcnEmptyState(
                 icon = Icons.Default.Bookmarks,
                 title = "No Presets Yet",
-                description = "Create a preset with a name, then add your journey, route numbers, and bus numbers for one-tap access."
+                description = "Create a preset with a name, then add your journey, route numbers, and bus numbers for one-tap access.",
             )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(
                     presets.sortedWith(
-                        compareByDescending<PresetItem> { it.pinned }.thenByDescending { it.createdAt }
+                        compareByDescending<PresetItem> { it.pinned }.thenByDescending { it.createdAt },
                     ),
-                    key = { it.id }
+                    key = { it.id },
                 ) { item ->
                     val isSyncing = isSyncingMap[item.id] == true
                     val snapshotTimestamp = snapshotTimestamps[item.id]
@@ -216,7 +220,7 @@ fun PresetsScreen(
                                     viewModel.restorePreset(removed)
                                 }
                             }
-                        }
+                        },
                     )
                 }
             }
@@ -226,13 +230,12 @@ fun PresetsScreen(
     if (editState != null) {
         PresetEditSheet(
             viewModel = viewModel,
-            snackbarHostState = snackbarHostState,
             onSave = {
                 if (viewModel.savePreset()) {
                     scope.showPresetSavedSnackbar(snackbarHostState, "Preset saved")
                 }
             },
-            onDismiss = viewModel::dismissEdit
+            onDismiss = viewModel::dismissEdit,
         )
     }
     if (showScheduleSheet) {
@@ -251,18 +254,20 @@ fun PresetsScreen(
                 viewModel.setSchedule(enabled, hour, minute, selectedIds)
                 showScheduleSheet = false
                 val isPm = hour >= 12
-                val h12 = when (val h = hour % 12) {
-                    0 -> 12
-                    else -> h
-                }
-                val msg = if (enabled) {
-                    String.format(Locale.US, "Daily prefetch set for %02d:%02d %s", h12, minute, if (isPm) "PM" else "AM")
-                } else {
-                    "Daily prefetch disabled"
-                }
+                val h12 =
+                    when (val h = hour % 12) {
+                        0 -> 12
+                        else -> h
+                    }
+                val msg =
+                    if (enabled) {
+                        String.format(Locale.US, "Daily prefetch set for %02d:%02d %s", h12, minute, if (isPm) "PM" else "AM")
+                    } else {
+                        "Daily prefetch disabled"
+                    }
                 scope.showPresetSavedSnackbar(snackbarHostState, msg)
             },
-            onDismiss = { showScheduleSheet = false }
+            onDismiss = { showScheduleSheet = false },
         )
     }
 }
@@ -283,7 +288,7 @@ private fun PresetCard(
     onTogglePin: () -> Unit,
     onLongPress: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
 ) {
     val hasJourney = item.originName != null && item.destinationName != null
     val dataRows = (if (hasJourney) 1 else 0) + item.routes.size + item.vehicles.size
@@ -291,39 +296,40 @@ private fun PresetCard(
     val isExpanded = !item.collapsed || !isCollapsible
 
     ShadcnCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pointerInput(item.id) {
-                detectTapGestures(onLongPress = { onLongPress() })
-            }
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(item.id) {
+                    detectTapGestures(onLongPress = { onLongPress() })
+                },
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .then(
-                            if (isCollapsible) {
-                                Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(onClick = onToggleCollapse)
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .padding(vertical = 8.dp)
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .then(
+                                if (isCollapsible) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(onClick = onToggleCollapse)
+                                } else {
+                                    Modifier
+                                },
+                            ).padding(vertical = 8.dp),
                 ) {
                     Text(
                         text = item.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = summaryLabel(item),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (snapshotTimestamp != null) {
                         Text(
@@ -332,7 +338,7 @@ private fun PresetCard(
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (isScheduled) {
@@ -342,7 +348,7 @@ private fun PresetCard(
                             color = MaterialTheme.colorScheme.tertiary,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
                         )
                     }
                 }
@@ -352,7 +358,7 @@ private fun PresetCard(
                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = if (isExpanded) "Collapse preset" else "Expand preset",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -361,29 +367,32 @@ private fun PresetCard(
                         imageVector = Icons.Default.PushPin,
                         contentDescription = "Pinned",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .size(16.dp)
+                        modifier =
+                            Modifier
+                                .padding(end = 4.dp)
+                                .size(16.dp),
                     )
                 }
                 if (isSyncing) {
                     CircularProgressIndicator(
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp)
-                            .size(18.dp),
-                        strokeWidth = 2.dp
+                        modifier =
+                            Modifier
+                                .padding(horizontal = 8.dp)
+                                .size(18.dp),
+                        strokeWidth = 2.dp,
                     )
                 } else {
                     IconButton(onClick = onDownload, modifier = Modifier.size(38.dp)) {
                         Icon(
                             imageVector = Icons.Default.CloudDownload,
                             contentDescription = "Download snapshot",
-                            tint = when {
-                                !canDownload -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                                snapshotTimestamp != null -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(20.dp)
+                            tint =
+                                when {
+                                    !canDownload -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                    snapshotTimestamp != null -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -392,7 +401,7 @@ private fun PresetCard(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "Edit preset",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 IconButton(onClick = onDelete, modifier = Modifier.size(38.dp)) {
@@ -400,7 +409,7 @@ private fun PresetCard(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Delete preset",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -408,39 +417,42 @@ private fun PresetCard(
             AnimatedVisibility(
                 visible = showPinPill,
                 enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                exit = fadeOut() + shrinkVertically(),
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.Center
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.Center,
                 ) {
                     Row(
-                        modifier = Modifier
-                            .shadow(elevation = 4.dp, shape = RoundedCornerShape(50), clip = false)
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(width = 1.dp, color = MaterialTheme.colorScheme.outline, shape = RoundedCornerShape(50))
-                            .clickable(onClick = onTogglePin)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        modifier =
+                            Modifier
+                                .shadow(elevation = 4.dp, shape = RoundedCornerShape(50), clip = false)
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(width = 1.dp, color = MaterialTheme.colorScheme.outline, shape = RoundedCornerShape(50))
+                                .clickable(onClick = onTogglePin)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.PushPin,
                             contentDescription = null,
-                            tint = if (item.pinned) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(16.dp)
+                            tint =
+                                if (item.pinned) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            modifier = Modifier.size(16.dp),
                         )
                         Text(
                             text = if (item.pinned) "Unpin" else "Pin",
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
@@ -452,7 +464,7 @@ private fun PresetCard(
                 Spacer(modifier = Modifier.size(4.dp))
                 ApplyRow(
                     icon = Icons.Default.Place,
-                    label = "${item.originName} → ${item.destinationName}"
+                    label = "${item.originName} → ${item.destinationName}",
                 ) {
                     onApplyJourney(item.originName.orEmpty(), item.destinationName.orEmpty())
                 }
@@ -464,7 +476,7 @@ private fun PresetCard(
                 Spacer(modifier = Modifier.size(4.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     item.routes.forEach { route ->
-                        ApplyRow(icon = Icons.Default.AltRoute, label = route.routeNo) {
+                        ApplyRow(icon = Icons.AutoMirrored.Filled.AltRoute, label = route.routeNo) {
                             onApplyRoute(route)
                         }
                     }
@@ -489,7 +501,7 @@ private fun PresetCard(
                 Text(
                     text = "Nothing added yet. Tap edit to add a journey, route, or bus.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -502,7 +514,7 @@ private fun SectionLabel(title: String) {
         text = title,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -510,24 +522,25 @@ private fun SectionLabel(title: String) {
 private fun ApplyRow(
     icon: ImageVector,
     label: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(18.dp),
         )
         Spacer(modifier = Modifier.width(10.dp))
         Text(
@@ -537,13 +550,13 @@ private fun ApplyRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
         )
         Icon(
             imageVector = Icons.Default.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(16.dp),
         )
     }
 }

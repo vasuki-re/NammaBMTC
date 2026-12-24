@@ -12,7 +12,7 @@ data class VehicleTripDetailsResponse(
     @SerializedName("Issuccess")
     val isSuccess: Boolean? = null,
     @SerializedName("responsecode")
-    val responseCode: Int? = null
+    val responseCode: Int? = null,
 )
 
 data class LiveLocationItem(
@@ -41,7 +41,7 @@ data class LiveLocationItem(
     @SerializedName("trip_status")
     val tripStatus: Double? = null,
     @SerializedName("lastreceiveddatetimeflag")
-    val lastReceivedDateTimeFlag: Int? = null
+    val lastReceivedDateTimeFlag: Int? = null,
 )
 
 data class RouteStopItem(
@@ -90,5 +90,5 @@ data class RouteStopItem(
     @SerializedName("stopstatus_distance")
     val stopStatusDistance: Double? = null,
     @SerializedName("lastetaupdated")
-    val lastEtaUpdated: String? = null
+    val lastEtaUpdated: String? = null,
 )

@@ -8,18 +8,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import vasuki.nammabmtc.ui.theme.ThemeMode
 
-class ThemePreferencesRepository(context: Context) {
+class ThemePreferencesRepository(
+    context: Context,
+) {
     private val prefs: SharedPreferences = context.getSharedPreferences("bmtc_theme_prefs", Context.MODE_PRIVATE)
 
-    private val initialThemeMode: ThemeMode = runCatching {
-        val saved = prefs.getString("theme_mode", ThemeMode.System.name).orEmpty()
-        ThemeMode.valueOf(saved)
-    }.getOrDefault(ThemeMode.System)
+    private val initialThemeMode: ThemeMode =
+        runCatching {
+            val saved = prefs.getString("theme_mode", ThemeMode.System.name).orEmpty()
+            ThemeMode.valueOf(saved)
+        }.getOrDefault(ThemeMode.System)
 
-    private val initialDynamicColor: Boolean = prefs.getBoolean(
-        "dynamic_color",
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    )
+    private val initialDynamicColor: Boolean =
+        prefs.getBoolean(
+            "dynamic_color",
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+        )
     private val initialCheckUpdates: Boolean = prefs.getBoolean("check_updates", true)
     private val initialStalkerEnabled: Boolean = prefs.getBoolean("stalker_enabled", false)
     private val initialStalkerDisclaimerAccepted: Boolean = prefs.getBoolean("stalker_disclaimer_accepted", false)

@@ -10,7 +10,7 @@ data class RouteSearchResponse(
     @SerializedName("Issuccess")
     val isSuccess: Boolean? = null,
     @SerializedName("responsecode")
-    val responseCode: Int? = null
+    val responseCode: Int? = null,
 )
 
 data class RouteSearchItem(
@@ -19,7 +19,7 @@ data class RouteSearchItem(
     @SerializedName("routeparentid")
     val routeParentId: Int? = null,
     val v2RouteId: String? = null,
-    val v2ReverseRouteId: String? = null
+    val v2ReverseRouteId: String? = null,
 )
 
 data class RouteDetailsResponse(
@@ -32,14 +32,14 @@ data class RouteDetailsResponse(
     @SerializedName("issuccess")
     val isSuccess: Boolean? = null,
     @SerializedName("responsecode")
-    val responseCode: Int? = null
+    val responseCode: Int? = null,
 )
 
 data class RouteDirectionData(
     @SerializedName("data")
     val stops: List<RouteStopDetail>? = null,
     @SerializedName("mapData")
-    val activeBuses: List<ActiveBusItem>? = null
+    val activeBuses: List<ActiveBusItem>? = null,
 )
 
 data class RouteStopDetail(
@@ -59,7 +59,7 @@ data class RouteStopDetail(
     val centerLat: Double? = null,
     @SerializedName("centerlong")
     val centerLong: Double? = null,
-    val v2StopId: String? = null
+    val v2StopId: String? = null,
 )
 
 data class ActiveBusItem(
@@ -80,5 +80,5 @@ data class ActiveBusItem(
     @SerializedName("lastrefreshon")
     val lastRefreshOn: String? = null,
     @SerializedName("lastreceiveddatetimeflag")
-    val lastReceivedDateTimeFlag: Int? = null
+    val lastReceivedDateTimeFlag: Int? = null,
 )

@@ -5,7 +5,7 @@ import vasuki.nammabmtc.data.model.RouteStopItem
 
 enum class StalkerMode {
     VEHICLE,
-    ROUTE
+    ROUTE,
 }
 
 sealed interface StalkerTarget {
@@ -25,7 +25,7 @@ sealed interface StalkerTarget {
         val targetStopIndex: Int?,
         override val targetLat: Double?,
         override val targetLon: Double?,
-        override val alertOnEveryStop: Boolean
+        override val alertOnEveryStop: Boolean,
     ) : StalkerTarget {
         override val mode: StalkerMode = StalkerMode.VEHICLE
     }
@@ -40,7 +40,7 @@ sealed interface StalkerTarget {
         val targetStopIndex: Int,
         override val targetLat: Double?,
         override val targetLon: Double?,
-        override val alertOnEveryStop: Boolean
+        override val alertOnEveryStop: Boolean,
     ) : StalkerTarget {
         override val mode: StalkerMode = StalkerMode.ROUTE
     }
@@ -58,7 +58,7 @@ data class StalkerState(
     val stopsRemaining: Int? = null,
     val statusText: String = "",
     val lastUpdatedMillis: Long? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
 )
 
 data class StalkerStopOption(
@@ -68,11 +68,11 @@ data class StalkerStopOption(
     val latitude: Double?,
     val longitude: Double?,
     val etaText: String?,
-    val isPassed: Boolean
+    val isPassed: Boolean,
 ) {
     companion object {
-        fun fromRouteDetails(stops: List<RouteStopDetail>): List<StalkerStopOption> {
-            return stops.mapIndexed { index, stop ->
+        fun fromRouteDetails(stops: List<RouteStopDetail>): List<StalkerStopOption> =
+            stops.mapIndexed { index, stop ->
                 StalkerStopOption(
                     index = index,
                     stationId = if (stop.v2StopId != null) null else stop.stationId,
@@ -80,28 +80,32 @@ data class StalkerStopOption(
                     latitude = stop.centerLat,
                     longitude = stop.centerLong,
                     etaText = null,
-                    isPassed = false
+                    isPassed = false,
                 )
             }
-        }
 
         fun fromVehicleStops(
             stops: List<RouteStopItem>,
-            currentStopIndex: Int
-        ): List<StalkerStopOption> {
-            return stops.mapIndexed { index, stop ->
-                val markedPassed = (!stop.actualArrivalTime.isNullOrBlank() &&
-                    !stop.actualArrivalTime.equals("N/A", ignoreCase = true)) ||
-                    stop.stopStatus == 2 ||
-                    stop.etaStatus.equals("Skipped", ignoreCase = true) ||
-                    (stop.stopStatusDistance != null && stop.stopStatusDistance >= 990.0)
-                val isPassed = when {
-                    currentStopIndex >= 0 -> index < currentStopIndex
-                    else -> markedPassed
-                }
-                val displayEta = stop.etaStatus?.takeIf {
-                    it.isNotBlank() && !it.equals("N/A", ignoreCase = true) && !it.equals("Skipped", ignoreCase = true)
-                }
+            currentStopIndex: Int,
+        ): List<StalkerStopOption> =
+            stops.mapIndexed { index, stop ->
+                val markedPassed =
+                    (
+                        !stop.actualArrivalTime.isNullOrBlank() &&
+                            !stop.actualArrivalTime.equals("N/A", ignoreCase = true)
+                    ) ||
+                        stop.stopStatus == 2 ||
+                        stop.etaStatus.equals("Skipped", ignoreCase = true) ||
+                        (stop.stopStatusDistance != null && stop.stopStatusDistance >= 990.0)
+                val isPassed =
+                    when {
+                        currentStopIndex >= 0 -> index < currentStopIndex
+                        else -> markedPassed
+                    }
+                val displayEta =
+                    stop.etaStatus?.takeIf {
+                        it.isNotBlank() && !it.equals("N/A", ignoreCase = true) && !it.equals("Skipped", ignoreCase = true)
+                    }
                 StalkerStopOption(
                     index = index,
                     stationId = stop.stationId,
@@ -109,9 +113,8 @@ data class StalkerStopOption(
                     latitude = stop.latitude,
                     longitude = stop.longitude,
                     etaText = displayEta,
-                    isPassed = isPassed
+                    isPassed = isPassed,
                 )
             }
-        }
     }
 }

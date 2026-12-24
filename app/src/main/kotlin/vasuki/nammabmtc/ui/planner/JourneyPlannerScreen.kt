@@ -22,14 +22,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material3.Divider
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,15 +39,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import vasuki.nammabmtc.data.model.RouteLegItem
 import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.ui.components.ShadcnBadge
@@ -64,60 +62,63 @@ fun JourneyPlannerScreen(
     viewModel: JourneyPlannerViewModel,
     onTrackBus: (String) -> Unit,
     onOpenRoute: (routeNo: String, v2RouteId: String) -> Unit = { _, _ -> },
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsState()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
     BackHandler(
-        enabled = state.isPlanning ||
-            state.routes.isNotEmpty() ||
-            state.errorMessage != null ||
-            state.originSuggestions.isNotEmpty() ||
-            state.destinationSuggestions.isNotEmpty()
+        enabled =
+            state.isPlanning ||
+                state.routes.isNotEmpty() ||
+                state.errorMessage != null ||
+                state.originSuggestions.isNotEmpty() ||
+                state.destinationSuggestions.isNotEmpty(),
     ) {
         viewModel.resetResults()
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
         ) {
             ShadcnCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             ShadcnInput(
                                 value = state.originQuery,
                                 onValueChange = { viewModel.updateOriginQuery(it) },
                                 placeholder = "Enter origin stop",
-                                leadingIcon = Icons.Default.Place
+                                leadingIcon = Icons.Default.Place,
                             )
                             if (state.isSearchingOrigin) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 2.dp)
+                                    modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 2.dp),
                                 ) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(12.dp),
                                         strokeWidth = 1.5.dp,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
                                     Text(
                                         text = "Searching stops...",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -130,7 +131,7 @@ fun JourneyPlannerScreen(
                                         keyboardController?.hide()
                                         focusManager.clearFocus()
                                         viewModel.selectOrigin(it)
-                                    }
+                                    },
                                 )
                             }
 
@@ -140,23 +141,23 @@ fun JourneyPlannerScreen(
                                 value = state.destinationQuery,
                                 onValueChange = { viewModel.updateDestinationQuery(it) },
                                 placeholder = "Enter destination stop",
-                                leadingIcon = Icons.Default.NearMe
+                                leadingIcon = Icons.Default.NearMe,
                             )
                             if (state.isSearchingDestination) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 2.dp)
+                                    modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 2.dp),
                                 ) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(12.dp),
                                         strokeWidth = 1.5.dp,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
                                     Text(
                                         text = "Searching stops...",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -169,28 +170,29 @@ fun JourneyPlannerScreen(
                                         keyboardController?.hide()
                                         focusManager.clearFocus()
                                         viewModel.selectDestination(it)
-                                    }
+                                    },
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         IconButton(
                             onClick = { viewModel.swapStops() },
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
-                                contentAlignment = Alignment.Center
+                                modifier =
+                                    Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.SwapVert,
                                     contentDescription = "Swap origin and destination stops",
                                     tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
@@ -206,7 +208,7 @@ fun JourneyPlannerScreen(
                             viewModel.planTrip()
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = state.originQuery.isNotBlank() && state.destinationQuery.isNotBlank() && !state.isPlanning
+                        enabled = state.originQuery.isNotBlank() && state.destinationQuery.isNotBlank() && !state.isPlanning,
                     )
                 }
             }
@@ -216,28 +218,28 @@ fun JourneyPlannerScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.recentSearches.take(5)) { pair ->
                         Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                .clickable {
-                                    keyboardController?.hide()
-                                    focusManager.clearFocus()
-                                    viewModel.selectRecentJourney(pair)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier =
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                    .clickable {
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
+                                        viewModel.selectRecentJourney(pair)
+                                    }.padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.History,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(14.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "${pair.first} → ${pair.second}",
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
                             )
                         }
                     }
@@ -248,7 +250,7 @@ fun JourneyPlannerScreen(
         if (state.isPlanning) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 ShadcnLoading(text = "Planning your journey...")
                 Text(
@@ -258,38 +260,40 @@ fun JourneyPlannerScreen(
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 24.dp)
+                    modifier = Modifier.padding(horizontal = 24.dp),
                 )
             }
         } else if (state.errorMessage != null && state.routes.isEmpty()) {
             ShadcnEmptyState(
                 icon = Icons.Default.DirectionsBus,
                 title = "No Buses Available",
-                description = state.errorMessage ?: "Try modifying your stops or searching nearby junctions."
+                description = state.errorMessage ?: "Try modifying your stops or searching nearby junctions.",
             )
         } else if (state.routes.isNotEmpty()) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "${state.routes.size} Route Options Available",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
                 )
                 ShadcnBadge(
-                    text = state.dataSourceLabel ?: "Live Active"
+                    text = state.dataSourceLabel ?: "Live Active",
                 )
             }
 
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 val showV2Fares = state.dataSourceLabel != "Fallback · v1"
                 items(state.routes) { legs ->
@@ -297,7 +301,7 @@ fun JourneyPlannerScreen(
                         legs = legs,
                         showV2Fares = showV2Fares,
                         onTrackBus = onTrackBus,
-                        onOpenRoute = onOpenRoute
+                        onOpenRoute = onOpenRoute,
                     )
                 }
             }
@@ -308,36 +312,37 @@ fun JourneyPlannerScreen(
 @Composable
 private fun InlineSuggestionsCard(
     stops: List<StopSearchItem>,
-    onSelect: (StopSearchItem) -> Unit
+    onSelect: (StopSearchItem) -> Unit,
 ) {
     ShadcnCard(
         modifier = Modifier.fillMaxWidth(),
-        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
     ) {
         Column {
             stops.take(5).forEachIndexed { index, stop ->
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelect(stop) }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(stop) }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = Icons.Default.Place,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stop.routeName.orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
                     )
                 }
                 if (index < stops.take(5).size - 1) {
-                    Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                 }
             }
         }
@@ -349,7 +354,7 @@ private fun JourneyOptionCard(
     legs: List<RouteLegItem>,
     showV2Fares: Boolean,
     onTrackBus: (String) -> Unit,
-    onOpenRoute: (routeNo: String, v2RouteId: String) -> Unit
+    onOpenRoute: (routeNo: String, v2RouteId: String) -> Unit,
 ) {
     val firstLeg = legs.firstOrNull()
     val totalDuration = firstLeg?.totalDuration ?: firstLeg?.duration ?: "N/A"
@@ -362,7 +367,7 @@ private fun JourneyOptionCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "Approx. Journey Time - $totalDuration",
@@ -371,21 +376,22 @@ private fun JourneyOptionCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 )
                 if (totalFare != null) {
                     Spacer(modifier = Modifier.width(8.dp))
                     ShadcnBadge(
                         text = formatInrFare(totalFare, isFareIncomplete),
-                        modifier = Modifier.semantics {
-                            contentDescription = formatFareDescription(totalFare, isFareIncomplete)
-                        }
+                        modifier =
+                            Modifier.semantics {
+                                contentDescription = formatFareDescription(totalFare, isFareIncomplete)
+                            },
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
             Spacer(modifier = Modifier.height(8.dp))
 
             legs.forEachIndexed { index, leg ->
@@ -394,42 +400,42 @@ private fun JourneyOptionCard(
                 val isClickable = !trackTarget.isNullOrEmpty() || !v2RouteId.isNullOrEmpty()
 
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .then(
-                            if (isClickable) {
-                                Modifier
-                                    .clickable {
-                                        if (!trackTarget.isNullOrEmpty()) {
-                                            onTrackBus(trackTarget)
-                                        } else if (!v2RouteId.isNullOrEmpty()) {
-                                            onOpenRoute(leg.routeNo.orEmpty(), v2RouteId)
-                                        }
-                                    }
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                            } else {
-                                Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-                            }
-                        )
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .then(
+                                if (isClickable) {
+                                    Modifier
+                                        .clickable {
+                                            if (!trackTarget.isNullOrEmpty()) {
+                                                onTrackBus(trackTarget)
+                                            } else if (!v2RouteId.isNullOrEmpty()) {
+                                                onOpenRoute(leg.routeNo.orEmpty(), v2RouteId)
+                                            }
+                                        }.background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                } else {
+                                    Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                },
+                            ),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Row(
                                 modifier = Modifier.weight(1f, fill = false),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DirectionsBus,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
@@ -437,14 +443,14 @@ private fun JourneyOptionCard(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
 
                             Spacer(modifier = Modifier.width(8.dp))
 
                             ShadcnBadge(
-                                text = if (isDirect) "Direct" else "Leg ${index + 1}"
+                                text = if (isDirect) "Direct" else "Leg ${index + 1}",
                             )
                         }
 
@@ -453,44 +459,45 @@ private fun JourneyOptionCard(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
+                            verticalAlignment = Alignment.Top,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = leg.fromStationName.orEmpty(),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "To: ${leg.toStationName.orEmpty()}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                val legFare = if (showV2Fares && !isDirect) {
-                                    leg.v2LegFare?.takeIf { it > 0.0 }
-                                } else {
-                                    null
-                                }
+                                val legFare =
+                                    if (showV2Fares && !isDirect) {
+                                        leg.v2LegFare?.takeIf { it > 0.0 }
+                                    } else {
+                                        null
+                                    }
                                 val hasFrequency = leg.frequencyMinutes != null && leg.frequencyMinutes > 0
                                 if (hasFrequency || legFare != null) {
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         if (hasFrequency) {
                                             Text(
                                                 text = "Every ${leg.frequencyMinutes} min",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary
+                                                color = MaterialTheme.colorScheme.primary,
                                             )
                                         }
                                         if (hasFrequency && legFare != null) {
                                             Text(
                                                 text = "·",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
                                         if (legFare != null) {
@@ -499,9 +506,10 @@ private fun JourneyOptionCard(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.semantics {
-                                                    contentDescription = "Leg fare ${formatRupeeValue(legFare)} rupees"
-                                                }
+                                                modifier =
+                                                    Modifier.semantics {
+                                                        contentDescription = "Leg fare ${formatRupeeValue(legFare)} rupees"
+                                                    },
                                             )
                                         }
                                     }
@@ -509,17 +517,21 @@ private fun JourneyOptionCard(
                             }
 
                             if (!leg.etaFromStation.isNullOrEmpty()) {
-                                val timePart = leg.etaFromStation.split(" ").getOrNull(1)?.take(5) ?: leg.etaFromStation
+                                val timePart =
+                                    leg.etaFromStation
+                                        .split(" ")
+                                        .getOrNull(1)
+                                        ?.take(5) ?: leg.etaFromStation
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
                                         text = timePart,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
                                     )
                                     Text(
                                         text = "ETD",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -534,13 +546,13 @@ private fun JourneyOptionCard(
                             imageVector = Icons.Default.ArrowDownward,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(14.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Change bus at ${leg.toStationName.orEmpty()}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -557,12 +569,18 @@ private fun formatRupeeValue(amount: Double): String =
         String.format(Locale.US, "%.1f", amount)
     }
 
-private fun formatInrFare(amount: Double, incomplete: Boolean = false): String {
+private fun formatInrFare(
+    amount: Double,
+    incomplete: Boolean = false,
+): String {
     val value = formatRupeeValue(amount)
     return if (incomplete) "₹$value+" else "₹$value"
 }
 
-private fun formatFareDescription(amount: Double, incomplete: Boolean): String {
+private fun formatFareDescription(
+    amount: Double,
+    incomplete: Boolean,
+): String {
     val value = formatRupeeValue(amount)
     return if (incomplete) {
         "Estimated fare from $value rupees, partial"

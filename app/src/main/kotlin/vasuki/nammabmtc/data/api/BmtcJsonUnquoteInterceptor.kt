@@ -1,6 +1,7 @@
 package vasuki.nammabmtc.data.api
 
 import com.google.gson.Gson
+import com.google.gson.JsonSyntaxException
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Response
@@ -15,15 +16,16 @@ class BmtcJsonUnquoteInterceptor : Interceptor {
         val raw = body.string()
         val trimmed = raw.trim()
 
-        val unwrappedJson = if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
-            try {
-                gson.fromJson(trimmed, String::class.java) ?: trimmed
-            } catch (e: Exception) {
-                trimmed
+        val unwrappedJson =
+            if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+                try {
+                    gson.fromJson(trimmed, String::class.java) ?: trimmed
+                } catch (_: JsonSyntaxException) {
+                    trimmed
+                }
+            } else {
+                raw
             }
-        } else {
-            raw
-        }
 
         val mediaType = "application/json; charset=UTF-8".toMediaTypeOrNull()
         val newBody = unwrappedJson.toResponseBody(mediaType)

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,8 +56,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import vasuki.nammabmtc.R
+import vasuki.nammabmtc.data.api.BmtcV1HealthState
 import vasuki.nammabmtc.ui.components.ShadcnCard
 import vasuki.nammabmtc.ui.components.ShadcnSegmentedControl
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThemeSelectionSheet(
@@ -70,7 +73,9 @@ fun ThemeSelectionSheet(
     stalkerDisclaimerAccepted: Boolean = false,
     onStalkerEnabledChange: (Boolean) -> Unit = {},
     onAcceptStalkerDisclaimer: () -> Unit = {},
-    onDismissRequest: () -> Unit
+    v1HealthState: BmtcV1HealthState = BmtcV1HealthState(),
+    onCheckV1Health: () -> Unit = {},
+    onDismissRequest: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
@@ -81,47 +86,48 @@ fun ThemeSelectionSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null
+        dragHandle = null,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Menu,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(22.dp),
                     )
                     Text(
                         text = "Menu",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
 
                 IconButton(
                     onClick = onDismissRequest,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(32.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -132,7 +138,7 @@ fun ThemeSelectionSheet(
                 text = "Theme Mode",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -142,14 +148,14 @@ fun ThemeSelectionSheet(
                 selectedIndex = themeMode.ordinal,
                 onItemSelected = { index ->
                     onThemeModeChange(ThemeMode.entries[index])
-                }
+                },
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                thickness = 1.dp
+                thickness = 1.dp,
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -157,43 +163,47 @@ fun ThemeSelectionSheet(
             ShadcnCard(
                 modifier = Modifier.fillMaxWidth(),
                 backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
-                onClick = if (isMonetSupported) {
-                    { onDynamicColorChange(!useDynamicColor) }
-                } else null
+                onClick =
+                    if (isMonetSupported) {
+                        { onDynamicColorChange(!useDynamicColor) }
+                    } else {
+                        null
+                    },
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.ColorLens,
                             contentDescription = null,
                             tint = if (isMonetSupported) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(24.dp),
                         )
                         Column {
                             Text(
                                 text = "Dynamic Color (Monet)",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = if (isMonetSupported) {
-                                    "Tone surfaces with wallpaper colors"
-                                } else {
-                                    "Requires Android 12 or newer"
-                                },
+                                text =
+                                    if (isMonetSupported) {
+                                        "Tone surfaces with wallpaper colors"
+                                    } else {
+                                        "Requires Android 12 or newer"
+                                    },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
                             )
                         }
                     }
@@ -202,14 +212,15 @@ fun ThemeSelectionSheet(
                         checked = useDynamicColor && isMonetSupported,
                         onCheckedChange = onDynamicColorChange,
                         enabled = isMonetSupported,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            checkedBorderColor = Color.Transparent,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            uncheckedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
-                        )
+                        colors =
+                            SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                checkedBorderColor = Color.Transparent,
+                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                uncheckedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f),
+                            ),
                     )
                 }
             }
@@ -217,7 +228,7 @@ fun ThemeSelectionSheet(
 
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                thickness = 1.dp
+                thickness = 1.dp,
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -226,7 +237,7 @@ fun ThemeSelectionSheet(
                 text = "Updates",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -234,37 +245,37 @@ fun ThemeSelectionSheet(
             ShadcnCard(
                 modifier = Modifier.fillMaxWidth(),
                 backgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                onClick = { onCheckUpdatesChange(!checkUpdates) }
+                onClick = { onCheckUpdatesChange(!checkUpdates) },
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Sync,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(22.dp),
                         )
                         Column {
                             Text(
                                 text = "Check for updates",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "Notify when a new version is available",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
                             )
                         }
                     }
@@ -272,14 +283,15 @@ fun ThemeSelectionSheet(
                     Switch(
                         checked = checkUpdates,
                         onCheckedChange = onCheckUpdatesChange,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            checkedBorderColor = Color.Transparent,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            uncheckedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
-                        )
+                        colors =
+                            SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                checkedBorderColor = Color.Transparent,
+                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                uncheckedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f),
+                            ),
                     )
                 }
             }
@@ -288,7 +300,7 @@ fun ThemeSelectionSheet(
 
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                thickness = 1.dp
+                thickness = 1.dp,
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -297,7 +309,7 @@ fun ThemeSelectionSheet(
                 text = "Experimental",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -313,52 +325,80 @@ fun ThemeSelectionSheet(
             ShadcnCard(
                 modifier = Modifier.fillMaxWidth(),
                 backgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                onClick = { handleStalkerToggle(!stalkerEnabled) }
+                onClick = { handleStalkerToggle(!stalkerEnabled) },
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.NotificationsActive,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(22.dp),
                         )
                         Column {
                             Text(
                                 text = "Bus Stalker",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Background stop alerts & target ETA",
+                                text =
+                                    if (v1HealthState.isDown) {
+                                        "Unavailable · BMTC 1.0 down (auto-resumes)"
+                                    } else {
+                                        "Background stop alerts & target ETA"
+                                    },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
+                                color =
+                                    if (v1HealthState.isDown) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                fontSize = 12.sp,
                             )
+                            if (v1HealthState.isDown) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                if (v1HealthState.isChecking) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    TextButton(onClick = onCheckV1Health) {
+                                        Text(
+                                            text = "Check now",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
                     Switch(
                         checked = stalkerEnabled,
                         onCheckedChange = handleStalkerToggle,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            checkedBorderColor = Color.Transparent,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            uncheckedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
-                        )
+                        colors =
+                            SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                checkedBorderColor = Color.Transparent,
+                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                uncheckedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f),
+                            ),
                     )
                 }
             }
@@ -367,7 +407,7 @@ fun ThemeSelectionSheet(
 
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                thickness = 1.dp
+                thickness = 1.dp,
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -375,7 +415,7 @@ fun ThemeSelectionSheet(
                 text = "Support Development",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -398,51 +438,51 @@ fun ThemeSelectionSheet(
                             Toast.makeText(context, "UPI ID copied: $upiId", Toast.LENGTH_SHORT).show()
                         }
                     }
-                }
+                },
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Box(
                             modifier = Modifier.size(width = 30.dp, height = 24.dp),
-                            contentAlignment = Alignment.Center
+                            contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_kofi_background),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
                             )
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_kofi_body),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
                             )
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_kofi_cutout),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
                             )
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_kofi_handle),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
                             )
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_kofi_heart),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
                         Column {
@@ -450,14 +490,14 @@ fun ThemeSelectionSheet(
                                 text = "Buy me a chai",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "Tap to pay via UPI",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
                             )
                         }
                     }
@@ -466,7 +506,7 @@ fun ThemeSelectionSheet(
                         imageVector = Icons.Default.ContentCopy,
                         contentDescription = "Copy UPI ID",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -474,7 +514,7 @@ fun ThemeSelectionSheet(
             Spacer(modifier = Modifier.height(20.dp))
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                thickness = 1.dp
+                thickness = 1.dp,
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -485,7 +525,7 @@ fun ThemeSelectionSheet(
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             )
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -495,7 +535,7 @@ fun ThemeSelectionSheet(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -508,7 +548,10 @@ fun ThemeSelectionSheet(
             title = { Text("Experimental Feature") },
             text = {
                 Text(
-                    text = "Bus Stalker is an experimental feature that polls BMTC servers in the background to send stop alerts and target ETA updates. Running it continuously until your bus arrives may drain battery faster."
+                    text =
+                        "Bus Stalker is an experimental feature that polls BMTC servers in the background " +
+                            "to send stop alerts and target ETA updates. Running it continuously until your " +
+                            "bus arrives may drain battery faster.",
                 )
             },
             confirmButton = {
@@ -517,7 +560,7 @@ fun ThemeSelectionSheet(
                         showStalkerWarningDialog = false
                         onAcceptStalkerDisclaimer()
                         onStalkerEnabledChange(true)
-                    }
+                    },
                 ) {
                     Text("Enable")
                 }
@@ -526,8 +569,7 @@ fun ThemeSelectionSheet(
                 TextButton(onClick = { showStalkerWarningDialog = false }) {
                     Text("Cancel")
                 }
-            }
+            },
         )
     }
-
 }

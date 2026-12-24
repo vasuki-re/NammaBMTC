@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import vasuki.nammabmtc.data.api.BmtcV1ApiStatus
+import vasuki.nammabmtc.data.api.BmtcV1HealthMonitor
 import vasuki.nammabmtc.data.model.RouteDetailsResponse
 import vasuki.nammabmtc.data.model.VehicleTripDetailsResponse
 import vasuki.nammabmtc.data.repository.ThemePreferencesRepository
@@ -21,19 +23,20 @@ import vasuki.nammabmtc.data.repository.ThemePreferencesRepository
 data class ForegroundVehicleTripUpdate(
     val vehicleId: Int,
     val response: VehicleTripDetailsResponse,
-    val timestampMillis: Long = System.currentTimeMillis()
+    val timestampMillis: Long = System.currentTimeMillis(),
 )
 
 data class ForegroundRouteDetailsUpdate(
     val routeParentId: Int,
     val direction: Int,
     val response: RouteDetailsResponse,
-    val timestampMillis: Long = System.currentTimeMillis()
+    val timestampMillis: Long = System.currentTimeMillis(),
 )
 
 class StalkerManager(
     context: Context,
-    private val themePreferencesRepository: ThemePreferencesRepository
+    private val themePreferencesRepository: ThemePreferencesRepository,
+    private val healthMonitor: BmtcV1HealthMonitor? = null,
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -41,28 +44,32 @@ class StalkerManager(
     private val _state = MutableStateFlow(StalkerState())
     val state: StateFlow<StalkerState> = _state.asStateFlow()
 
-    private val _foregroundVehicleTrips = MutableSharedFlow<ForegroundVehicleTripUpdate>(
-        extraBufferCapacity = 4,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val _foregroundVehicleTrips =
+        MutableSharedFlow<ForegroundVehicleTripUpdate>(
+            extraBufferCapacity = 4,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
     val foregroundVehicleTrips: SharedFlow<ForegroundVehicleTripUpdate> = _foregroundVehicleTrips.asSharedFlow()
 
-    private val _foregroundRouteDetails = MutableSharedFlow<ForegroundRouteDetailsUpdate>(
-        extraBufferCapacity = 4,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val _foregroundRouteDetails =
+        MutableSharedFlow<ForegroundRouteDetailsUpdate>(
+            extraBufferCapacity = 4,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
     val foregroundRouteDetails: SharedFlow<ForegroundRouteDetailsUpdate> = _foregroundRouteDetails.asSharedFlow()
 
-    private val _serviceVehicleTrips = MutableSharedFlow<ForegroundVehicleTripUpdate>(
-        extraBufferCapacity = 4,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val _serviceVehicleTrips =
+        MutableSharedFlow<ForegroundVehicleTripUpdate>(
+            extraBufferCapacity = 4,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
     val serviceVehicleTrips: SharedFlow<ForegroundVehicleTripUpdate> = _serviceVehicleTrips.asSharedFlow()
 
-    private val _serviceRouteDetails = MutableSharedFlow<ForegroundRouteDetailsUpdate>(
-        extraBufferCapacity = 4,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val _serviceRouteDetails =
+        MutableSharedFlow<ForegroundRouteDetailsUpdate>(
+            extraBufferCapacity = 4,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
     val serviceRouteDetails: SharedFlow<ForegroundRouteDetailsUpdate> = _serviceRouteDetails.asSharedFlow()
 
     @Volatile
@@ -76,35 +83,60 @@ class StalkerManager(
                 }
             }
         }
+        healthMonitor?.let { monitor ->
+            scope.launch {
+                monitor.state.collect { health ->
+                    if (health.status == BmtcV1ApiStatus.DOWN && _state.value.isActive) {
+                        pauseForApiOutage()
+                    }
+                }
+            }
+        }
     }
 
     fun getCurrentTarget(): StalkerTarget? = activeTarget
 
-    fun publishForegroundVehicleTrip(vehicleId: Int, response: VehicleTripDetailsResponse) {
+    fun publishForegroundVehicleTrip(
+        vehicleId: Int,
+        response: VehicleTripDetailsResponse,
+    ) {
         val target = activeTarget ?: return
-        val matches = when (target) {
-            is StalkerTarget.Vehicle -> target.vehicleId == vehicleId
-            is StalkerTarget.Route -> _state.value.trackedVehicleId == vehicleId
-        }
+        val matches =
+            when (target) {
+                is StalkerTarget.Vehicle -> target.vehicleId == vehicleId
+                is StalkerTarget.Route -> _state.value.trackedVehicleId == vehicleId
+            }
         if (matches) {
             _foregroundVehicleTrips.tryEmit(ForegroundVehicleTripUpdate(vehicleId, response))
         }
     }
 
-    fun publishForegroundRouteDetails(routeParentId: Int, direction: Int, response: RouteDetailsResponse) {
+    fun publishForegroundRouteDetails(
+        routeParentId: Int,
+        direction: Int,
+        response: RouteDetailsResponse,
+    ) {
         val target = activeTarget as? StalkerTarget.Route ?: return
         if (target.routeParentId == routeParentId && target.direction == direction) {
             _foregroundRouteDetails.tryEmit(ForegroundRouteDetailsUpdate(routeParentId, direction, response))
         }
     }
 
-    fun publishServiceVehicleTrip(vehicleId: Int, response: VehicleTripDetailsResponse) {
+    fun publishServiceVehicleTrip(
+        vehicleId: Int,
+        response: VehicleTripDetailsResponse,
+    ) {
         _serviceVehicleTrips.tryEmit(ForegroundVehicleTripUpdate(vehicleId, response))
     }
 
-    fun publishServiceRouteDetails(routeParentId: Int, direction: Int, response: RouteDetailsResponse) {
+    fun publishServiceRouteDetails(
+        routeParentId: Int,
+        direction: Int,
+        response: RouteDetailsResponse,
+    ) {
         _serviceRouteDetails.tryEmit(ForegroundRouteDetailsUpdate(routeParentId, direction, response))
     }
+
     fun startVehicleStalking(
         vehicleId: Int,
         vehicleRegNo: String,
@@ -114,20 +146,22 @@ class StalkerManager(
         targetStopIndex: Int?,
         targetLat: Double?,
         targetLon: Double?,
-        alertOnEveryStop: Boolean
+        alertOnEveryStop: Boolean,
     ) {
         if (!themePreferencesRepository.stalkerEnabled.value) return
-        val target = StalkerTarget.Vehicle(
-            vehicleId = vehicleId,
-            vehicleRegNo = vehicleRegNo,
-            routeNo = routeNo,
-            targetStationId = targetStationId,
-            targetStationName = targetStationName,
-            targetStopIndex = targetStopIndex,
-            targetLat = targetLat,
-            targetLon = targetLon,
-            alertOnEveryStop = alertOnEveryStop
-        )
+        if (healthMonitor?.isDown() == true) return
+        val target =
+            StalkerTarget.Vehicle(
+                vehicleId = vehicleId,
+                vehicleRegNo = vehicleRegNo,
+                routeNo = routeNo,
+                targetStationId = targetStationId,
+                targetStationName = targetStationName,
+                targetStopIndex = targetStopIndex,
+                targetLat = targetLat,
+                targetLon = targetLon,
+                alertOnEveryStop = alertOnEveryStop,
+            )
         startTarget(target, initialRegNo = vehicleRegNo, initialVehicleId = vehicleId)
     }
 
@@ -141,41 +175,45 @@ class StalkerManager(
         targetStopIndex: Int,
         targetLat: Double?,
         targetLon: Double?,
-        alertOnEveryStop: Boolean
+        alertOnEveryStop: Boolean,
     ) {
         if (!themePreferencesRepository.stalkerEnabled.value) return
-        val target = StalkerTarget.Route(
-            routeNo = routeNo,
-            routeParentId = routeParentId,
-            direction = direction,
-            routeId = routeId,
-            targetStationId = targetStationId,
-            targetStationName = targetStationName,
-            targetStopIndex = targetStopIndex,
-            targetLat = targetLat,
-            targetLon = targetLon,
-            alertOnEveryStop = alertOnEveryStop
-        )
+        if (healthMonitor?.isDown() == true) return
+        val target =
+            StalkerTarget.Route(
+                routeNo = routeNo,
+                routeParentId = routeParentId,
+                direction = direction,
+                routeId = routeId,
+                targetStationId = targetStationId,
+                targetStationName = targetStationName,
+                targetStopIndex = targetStopIndex,
+                targetLat = targetLat,
+                targetLon = targetLon,
+                alertOnEveryStop = alertOnEveryStop,
+            )
         startTarget(target, initialRegNo = null, initialVehicleId = null)
     }
 
     private fun startTarget(
         target: StalkerTarget,
         initialRegNo: String?,
-        initialVehicleId: Int?
+        initialVehicleId: Int?,
     ) {
         activeTarget = target
-        _state.value = StalkerState(
-            isActive = true,
-            target = target,
-            trackedVehicleId = initialVehicleId,
-            trackedVehicleRegNo = initialRegNo,
-            statusText = "Starting live stalker for ${target.targetStationName}...",
-            lastUpdatedMillis = System.currentTimeMillis()
-        )
-        val intent = Intent(appContext, BusStalkerService::class.java).apply {
-            action = BusStalkerService.ACTION_START
-        }
+        _state.value =
+            StalkerState(
+                isActive = true,
+                target = target,
+                trackedVehicleId = initialVehicleId,
+                trackedVehicleRegNo = initialRegNo,
+                statusText = "Starting live stalker for ${target.targetStationName}...",
+                lastUpdatedMillis = System.currentTimeMillis(),
+            )
+        val intent =
+            Intent(appContext, BusStalkerService::class.java).apply {
+                action = BusStalkerService.ACTION_START
+            }
         ContextCompat.startForegroundService(appContext, intent)
     }
 
@@ -186,9 +224,10 @@ class StalkerManager(
     fun stopStalking() {
         activeTarget = null
         _state.value = StalkerState()
-        val stopIntent = Intent(appContext, BusStalkerService::class.java).apply {
-            action = BusStalkerService.ACTION_STOP
-        }
+        val stopIntent =
+            Intent(appContext, BusStalkerService::class.java).apply {
+                action = BusStalkerService.ACTION_STOP
+            }
         runCatching {
             appContext.stopService(stopIntent)
         }
@@ -198,5 +237,26 @@ class StalkerManager(
     fun clearActiveStateFromService() {
         activeTarget = null
         _state.value = StalkerState()
+    }
+
+    @Synchronized
+    fun pauseForApiOutage() {
+        val target = activeTarget ?: return
+        if (!_state.value.isActive) return
+        activeTarget = null
+        _state.value = StalkerState()
+        StalkerNotificationHelper(appContext).postAlert(
+            title = "Bus Stalker Paused",
+            body = "BMTC 1.0 tracking servers are currently down. Stalker will re-enable automatically when they recover.",
+            target = target,
+        )
+        val stopIntent =
+            Intent(appContext, BusStalkerService::class.java).apply {
+                action = BusStalkerService.ACTION_STOP
+            }
+        runCatching {
+            appContext.stopService(stopIntent)
+        }
+        StalkerNotificationHelper(appContext).cancelOngoing()
     }
 }

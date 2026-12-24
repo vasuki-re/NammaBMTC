@@ -8,7 +8,7 @@ import kotlinx.coroutines.launch
 
 fun CoroutineScope.showPresetSavedSnackbar(
     snackbarHostState: SnackbarHostState,
-    message: String
+    message: String,
 ) {
     launch {
         snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
@@ -17,14 +17,15 @@ fun CoroutineScope.showPresetSavedSnackbar(
 
 fun CoroutineScope.showPresetRemovedSnackbar(
     snackbarHostState: SnackbarHostState,
-    onUndo: () -> Unit
+    onUndo: () -> Unit,
 ) {
     launch {
-        val result = snackbarHostState.showSnackbar(
-            message = "Preset removed",
-            actionLabel = "Undo",
-            duration = SnackbarDuration.Short
-        )
+        val result =
+            snackbarHostState.showSnackbar(
+                message = "Preset removed",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short,
+            )
         if (result == SnackbarResult.ActionPerformed) onUndo()
     }
 }

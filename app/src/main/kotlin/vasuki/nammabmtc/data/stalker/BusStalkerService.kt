@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import vasuki.nammabmtc.AppContainer
+import vasuki.nammabmtc.data.api.BmtcV1HealthMonitor
 import vasuki.nammabmtc.data.model.RouteStopDetail
 import vasuki.nammabmtc.data.model.VehicleTripDetailsResponse
 import vasuki.nammabmtc.domain.StalkerEvaluator
@@ -32,7 +33,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 class BusStalkerService : Service() {
-
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var monitorJob: Job? = null
     private lateinit var notificationHelper: StalkerNotificationHelper
@@ -43,7 +43,11 @@ class BusStalkerService : Service() {
         notificationHelper = StalkerNotificationHelper(applicationContext)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int {
         val container = AppContainer.get(applicationContext)
         val stalkerManager = container.stalkerManager
 
@@ -69,7 +73,7 @@ class BusStalkerService : Service() {
             this,
             StalkerNotificationHelper.NOTIFICATION_ID_ONGOING,
             initialNotification,
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
 
         startMonitoring(container)
@@ -78,410 +82,185 @@ class BusStalkerService : Service() {
 
     private fun startMonitoring(container: AppContainer) {
         monitorJob?.cancel()
-        monitorJob = serviceScope.launch {
-            val stalkerManager = container.stalkerManager
-            val repository = container.bmtcRepository
-            val prefs = container.themePreferencesRepository
-            val startedAtMillis = System.currentTimeMillis()
-            var lastTargetIdentity: StalkerTarget? = null
-            var lastNotifiedStopIndex = -1
-            var approachingAlertSent = false
-            var lockedVehicleId: Int? = null
-            var lockedVehicleRegNo: String? = null
-            var lockedTripId: Long? = null
-            var lastConfirmedStopIndex = 0
-            var gpsArrivalConfirmCount = 0
-            var lockedOfflineStreak = 0
-            var lastRouteRevalidateAtMillis = 0L
-            var lastMismatchClearedAtMillis = 0L
-            var consecutiveErrors = 0
-            var cachedRouteStops: List<RouteStopDetail> = emptyList()
-            val mismatchedVehicleIds = mutableSetOf<Int>()
-            val activeLockedVehicleId = AtomicInteger(-1)
-            val pendingVehicleTrip = Channel<ForegroundVehicleTripUpdate>(Channel.CONFLATED)
-            val pendingRouteDetails = Channel<ForegroundRouteDetailsUpdate>(Channel.CONFLATED)
-            val wakeupSignal = Channel<Unit>(Channel.CONFLATED)
+        monitorJob =
+            serviceScope.launch {
+                val stalkerManager = container.stalkerManager
+                val repository = container.bmtcRepository
+                val healthMonitor = container.bmtcV1HealthMonitor
+                val prefs = container.themePreferencesRepository
+                val startedAtMillis = System.currentTimeMillis()
+                var lastTargetIdentity: StalkerTarget? = null
+                var lastNotifiedStopIndex = -1
+                var approachingAlertSent = false
+                var lockedVehicleId: Int? = null
+                var lockedVehicleRegNo: String? = null
+                var lockedTripId: Long? = null
+                var lastConfirmedStopIndex = 0
+                var gpsArrivalConfirmCount = 0
+                var lockedOfflineStreak = 0
+                var lastRouteRevalidateAtMillis = 0L
+                var lastMismatchClearedAtMillis = 0L
+                var consecutiveErrors = 0
+                var cachedRouteStops: List<RouteStopDetail> = emptyList()
+                val mismatchedVehicleIds = mutableSetOf<Int>()
+                val activeLockedVehicleId = AtomicInteger(-1)
+                val pendingVehicleTrip = Channel<ForegroundVehicleTripUpdate>(Channel.CONFLATED)
+                val pendingRouteDetails = Channel<ForegroundRouteDetailsUpdate>(Channel.CONFLATED)
+                val wakeupSignal = Channel<Unit>(Channel.CONFLATED)
 
-            launch {
-                stalkerManager.foregroundVehicleTrips.collect { update ->
-                    val active = stalkerManager.getCurrentTarget() ?: return@collect
-                    val matches = when (active) {
-                        is StalkerTarget.Vehicle -> active.vehicleId == update.vehicleId
-                        is StalkerTarget.Route -> activeLockedVehicleId.get() == update.vehicleId
-                    }
-                    if (!matches) return@collect
-                    pendingVehicleTrip.trySend(update)
-                    wakeupSignal.trySend(Unit)
-                }
-            }
-            launch {
-                stalkerManager.foregroundRouteDetails.collect { update ->
-                    val active = stalkerManager.getCurrentTarget() as? StalkerTarget.Route ?: return@collect
-                    if (active.routeParentId != update.routeParentId || active.direction != update.direction) {
-                        return@collect
-                    }
-                    pendingRouteDetails.trySend(update)
-                    wakeupSignal.trySend(Unit)
-                }
-            }
-
-            while (isActive) {
-                if (!prefs.stalkerEnabled.value) {
-                    stalkerManager.clearActiveStateFromService()
-                    stopForegroundAndSelf()
-                    return@launch
-                }
-                val target = stalkerManager.getCurrentTarget()
-                if (target == null) {
-                    stalkerManager.clearActiveStateFromService()
-                    stopForegroundAndSelf()
-                    return@launch
-                }
-
-                if (target !== lastTargetIdentity) {
-                    lastTargetIdentity = target
-                    lastNotifiedStopIndex = -1
-                    approachingAlertSent = false
-                    lockedVehicleId = (target as? StalkerTarget.Vehicle)?.vehicleId
-                    activeLockedVehicleId.set(lockedVehicleId ?: -1)
-                    lockedVehicleRegNo = (target as? StalkerTarget.Vehicle)?.vehicleRegNo
-                    lockedTripId = null
-                    lastConfirmedStopIndex = 0
-                    gpsArrivalConfirmCount = 0
-                    lockedOfflineStreak = 0
-                    lastRouteRevalidateAtMillis = 0L
-                    lastMismatchClearedAtMillis = 0L
-                    cachedRouteStops = emptyList()
-                    mismatchedVehicleIds.clear()
-                    lastOngoingSignature = null
-                    while (pendingVehicleTrip.tryReceive().isSuccess) { }
-                    while (pendingRouteDetails.tryReceive().isSuccess) { }
-                    while (wakeupSignal.tryReceive().isSuccess) { }
-                }
-
-                if (System.currentTimeMillis() - startedAtMillis >= MAX_SESSION_MS) {
-                    notificationHelper.postAlert(
-                        title = "Bus Stalker Stopped",
-                        body = "Stopped monitoring ${target.targetStationName} after 3 hours.",
-                        target = target
-                    )
-                    stalkerManager.clearActiveStateFromService()
-                    stopForegroundAndSelf()
-                    return@launch
-                }
-
-                if (!isNetworkAvailable()) {
-                    val offlineStatus = "Waiting for internet · ${target.targetStationName}"
-                    if (stalkerManager.state.value.statusText != offlineStatus) {
-                        stalkerManager.updateState {
-                            it.copy(
-                                statusText = offlineStatus,
-                                errorMessage = "No internet connection"
-                            )
-                        }
-                        refreshOngoingIfChanged(stalkerManager.state.value)
-                    }
-                    awaitNetworkAvailable(OFFLINE_WAIT_TIMEOUT_MS)
-                    continue
-                }
-
-                var pollDelayMs = NORMAL_POLL_MS
-                try {
-                    when (target) {
-                        is StalkerTarget.Vehicle -> {
-                            val pushedTrip = pendingVehicleTrip.tryReceive().getOrNull()
-                                ?.takeIf { it.vehicleId == target.vehicleId }
-                            val response: VehicleTripDetailsResponse? = if (pushedTrip != null) {
-                                consecutiveErrors = 0
-                                pushedTrip.response
-                            } else {
-                                val tripResult = repository.getVehicleTripDetails(target.vehicleId)
-                                if (tripResult.isFailure) {
-                                    consecutiveErrors++
-                                    handleTransientError(
-                                        stalkerManager = stalkerManager,
-                                        target = target,
-                                        consecutiveErrors = consecutiveErrors
-                                    )?.let { return@launch }
-                                    pollDelayMs = errorBackoffMs(consecutiveErrors)
-                                    null
-                                } else {
-                                    consecutiveErrors = 0
-                                    tripResult.getOrNull()!!.also {
-                                        stalkerManager.publishServiceVehicleTrip(target.vehicleId, it)
-                                    }
-                                }
+                launch {
+                    stalkerManager.foregroundVehicleTrips.collect { update ->
+                        val active = stalkerManager.getCurrentTarget() ?: return@collect
+                        val matches =
+                            when (active) {
+                                is StalkerTarget.Vehicle -> active.vehicleId == update.vehicleId
+                                is StalkerTarget.Route -> activeLockedVehicleId.get() == update.vehicleId
                             }
-                            if (response != null) {
-                                val rawEval = StalkerEvaluator.evaluateVehicleTrip(
-                                    response = response,
-                                    target = target,
-                                    minStopIndex = lastConfirmedStopIndex
+                        if (!matches) return@collect
+                        pendingVehicleTrip.trySend(update)
+                        wakeupSignal.trySend(Unit)
+                    }
+                }
+                launch {
+                    stalkerManager.foregroundRouteDetails.collect { update ->
+                        val active = stalkerManager.getCurrentTarget() as? StalkerTarget.Route ?: return@collect
+                        if (active.routeParentId != update.routeParentId || active.direction != update.direction) {
+                            return@collect
+                        }
+                        pendingRouteDetails.trySend(update)
+                        wakeupSignal.trySend(Unit)
+                    }
+                }
+
+                while (isActive) {
+                    if (!prefs.stalkerEnabled.value) {
+                        stalkerManager.clearActiveStateFromService()
+                        stopForegroundAndSelf()
+                        return@launch
+                    }
+                    val target = stalkerManager.getCurrentTarget()
+                    if (target == null) {
+                        stalkerManager.clearActiveStateFromService()
+                        stopForegroundAndSelf()
+                        return@launch
+                    }
+
+                    if (target !== lastTargetIdentity) {
+                        lastTargetIdentity = target
+                        lastNotifiedStopIndex = -1
+                        approachingAlertSent = false
+                        lockedVehicleId = (target as? StalkerTarget.Vehicle)?.vehicleId
+                        activeLockedVehicleId.set(lockedVehicleId ?: -1)
+                        lockedVehicleRegNo = (target as? StalkerTarget.Vehicle)?.vehicleRegNo
+                        lockedTripId = null
+                        lastConfirmedStopIndex = 0
+                        gpsArrivalConfirmCount = 0
+                        lockedOfflineStreak = 0
+                        lastRouteRevalidateAtMillis = 0L
+                        lastMismatchClearedAtMillis = 0L
+                        cachedRouteStops = emptyList()
+                        mismatchedVehicleIds.clear()
+                        lastOngoingSignature = null
+                        pendingVehicleTrip.drain()
+                        pendingRouteDetails.drain()
+                        wakeupSignal.drain()
+                    }
+
+                    if (System.currentTimeMillis() - startedAtMillis >= MAX_SESSION_MS) {
+                        notificationHelper.postAlert(
+                            title = "Bus Stalker Stopped",
+                            body = "Stopped monitoring ${target.targetStationName} after 3 hours.",
+                            target = target,
+                        )
+                        stalkerManager.clearActiveStateFromService()
+                        stopForegroundAndSelf()
+                        return@launch
+                    }
+
+                    if (!isNetworkAvailable()) {
+                        val offlineStatus = "Waiting for internet · ${target.targetStationName}"
+                        if (stalkerManager.state.value.statusText != offlineStatus) {
+                            stalkerManager.updateState {
+                                it.copy(
+                                    statusText = offlineStatus,
+                                    errorMessage = "No internet connection",
                                 )
-                                val eval = if (rawEval != null &&
-                                    lockedTripId != null &&
-                                    rawEval.tripId != null &&
-                                    rawEval.tripId != lockedTripId
-                                ) {
-                                    lastConfirmedStopIndex = 0
-                                    gpsArrivalConfirmCount = 0
-                                    lastNotifiedStopIndex = -1
-                                    approachingAlertSent = false
-                                    lockedTripId = rawEval.tripId
-                                    StalkerEvaluator.evaluateVehicleTrip(
-                                        response = response,
-                                        target = target,
-                                        minStopIndex = 0
-                                    )
-                                } else {
-                                    if (rawEval?.tripId != null && lockedTripId == null) {
-                                        lockedTripId = rawEval.tripId
-                                    }
-                                    rawEval
-                                }
-
-                                if (eval == null) {
-                                    gpsArrivalConfirmCount = 0
-                                    stalkerManager.updateState {
-                                        it.copy(
-                                            statusText = "Waiting for live GPS from ${target.vehicleRegNo}...",
-                                            lastUpdatedMillis = System.currentTimeMillis(),
-                                            errorMessage = null
-                                        )
-                                    }
-                                    refreshOngoingIfChanged(stalkerManager.state.value)
-                                    pollDelayMs = computeAdaptiveDelayMs(null, isWaiting = true)
-                                } else {
-                                    if (eval.currentStopIndex > lastConfirmedStopIndex) {
-                                        lastConfirmedStopIndex = eval.currentStopIndex
-                                    }
-                                    if (!eval.targetReached) {
-                                        gpsArrivalConfirmCount = 0
-                                    } else if (!eval.isAuthoritativeArrival) {
-                                        gpsArrivalConfirmCount++
-                                    }
-                                    val liveReg = response.liveLocation?.firstOrNull()?.vehicleNumber
-                                        ?: target.vehicleRegNo
-                                    val confirmNow = eval.isAuthoritativeArrival ||
-                                        gpsArrivalConfirmCount >= REQUIRED_GPS_CONFIRMATIONS
-                                    val finished = handleEvaluation(
-                                        stalkerManager = stalkerManager,
-                                        target = target,
-                                        vehicleId = target.vehicleId,
-                                        vehicleRegNo = liveReg,
-                                        eval = eval,
-                                        confirmArrival = confirmNow,
-                                        lastNotifiedStopIndex = lastNotifiedStopIndex,
-                                        approachingAlertSent = approachingAlertSent,
-                                        onStopNotified = { lastNotifiedStopIndex = it },
-                                        onApproachingSent = { approachingAlertSent = true }
-                                    )
-                                    if (finished) return@launch
-                                    pollDelayMs = if (eval.targetReached) {
-                                        CONFIRM_ARRIVAL_POLL_MS
-                                    } else {
-                                        computeAdaptiveDelayMs(eval, isWaiting = false)
-                                    }
-                                }
                             }
+                            refreshOngoingIfChanged(stalkerManager.state.value)
                         }
+                        awaitNetworkAvailable(OFFLINE_WAIT_TIMEOUT_MS)
+                        continue
+                    }
 
-                        is StalkerTarget.Route -> {
-                            val now = System.currentTimeMillis()
-                            val pushedRoute = pendingRouteDetails.tryReceive().getOrNull()
-                                ?.takeIf { it.routeParentId == target.routeParentId && it.direction == target.direction }
-                            val pushedTrip = pendingVehicleTrip.tryReceive().getOrNull()
-                            val hasMatchingPushedTrip = pushedTrip != null && pushedTrip.vehicleId == lockedVehicleId
-                            val shouldCheckRoute = pushedRoute != null ||
-                                (!hasMatchingPushedTrip && (
-                                    lockedVehicleId == null ||
-                                        lockedOfflineStreak >= MAX_LOCKED_OFFLINE_STREAK ||
-                                        (now - lastRouteRevalidateAtMillis >= ROUTE_REVALIDATE_MS &&
-                                            (stalkerManager.state.value.stopsRemaining ?: 99) > 5)
-                                    ))
-
-                            if (shouldCheckRoute) {
-                                if (now - lastMismatchClearedAtMillis >= ROUTE_REVALIDATE_MS) {
-                                    mismatchedVehicleIds.clear()
-                                    lastMismatchClearedAtMillis = now
-                                }
-                                val details = if (pushedRoute != null) {
-                                    consecutiveErrors = 0
-                                    pushedRoute.response
-                                } else {
-                                    val routeResult = repository.getRouteDetails(target.routeParentId)
-                                    if (routeResult.isFailure) {
-                                        if (lockedVehicleId == null) {
+                    var pollDelayMs = NORMAL_POLL_MS
+                    try {
+                        when (target) {
+                            is StalkerTarget.Vehicle -> {
+                                val pushedTrip =
+                                    pendingVehicleTrip
+                                        .tryReceive()
+                                        .getOrNull()
+                                        ?.takeIf { it.vehicleId == target.vehicleId }
+                                val response: VehicleTripDetailsResponse? =
+                                    if (pushedTrip != null) {
+                                        consecutiveErrors = 0
+                                        pushedTrip.response
+                                    } else {
+                                        val tripResult = repository.getVehicleTripDetails(target.vehicleId)
+                                        if (tripResult.isFailure) {
                                             consecutiveErrors++
                                             handleTransientError(
                                                 stalkerManager = stalkerManager,
+                                                healthMonitor = healthMonitor,
                                                 target = target,
-                                                consecutiveErrors = consecutiveErrors
+                                                consecutiveErrors = consecutiveErrors,
                                             )?.let { return@launch }
                                             pollDelayMs = errorBackoffMs(consecutiveErrors)
-                                            waitForNextPollOrSync(pollDelayMs, wakeupSignal)
-                                            continue
-                                        }
-                                        null
-                                    } else {
-                                        routeResult.getOrNull()!!.also {
-                                            stalkerManager.publishServiceRouteDetails(
-                                                target.routeParentId,
-                                                target.direction,
-                                                it
-                                            )
+                                            null
+                                        } else {
+                                            consecutiveErrors = 0
+                                            tripResult.getOrNull()!!.also {
+                                                stalkerManager.publishServiceVehicleTrip(target.vehicleId, it)
+                                            }
                                         }
                                     }
-                                }
-                                if (details != null) {
-                                    lastRouteRevalidateAtMillis = now
-                                    val dirData = if (target.direction == 0) details.up else details.down
-                                    val stops = dirData?.stops.orEmpty()
-                                    if (stops.isNotEmpty()) {
-                                        cachedRouteStops = stops
-                                    }
-                                    val activeBuses = dirData?.activeBuses.orEmpty()
-                                    val candidate = StalkerEvaluator.selectUpstreamCandidate(
-                                        activeBuses = activeBuses,
-                                        routeStops = cachedRouteStops,
-                                        targetStopIndex = target.targetStopIndex,
-                                        preferredVehicleId = if (lockedOfflineStreak >= MAX_LOCKED_OFFLINE_STREAK) null else lockedVehicleId,
-                                        excludedVehicleIds = mismatchedVehicleIds
-                                    )
-
-                                    if (candidate == null || candidate.vehicleId == null) {
-                                        consecutiveErrors = 0
-                                        lockedVehicleId = null
-                                        activeLockedVehicleId.set(-1)
-                                        lockedVehicleRegNo = null
-                                        lockedTripId = null
-                                        lastConfirmedStopIndex = 0
-                                        gpsArrivalConfirmCount = 0
-                                        lockedOfflineStreak = 0
-                                        mismatchedVehicleIds.clear()
-                                        stalkerManager.updateState {
-                                            it.copy(
-                                                trackedVehicleId = null,
-                                                trackedVehicleRegNo = null,
-                                                currentStopName = null,
-                                                nextStopName = null,
-                                                etaMinutesToTarget = null,
-                                                etaClockTime = null,
-                                                stopsRemaining = null,
-                                                statusText = "Waiting for an approaching bus before ${target.targetStationName}...",
-                                                lastUpdatedMillis = now,
-                                                errorMessage = null
-                                            )
-                                        }
-                                        refreshOngoingIfChanged(stalkerManager.state.value)
-                                        pollDelayMs = computeAdaptiveDelayMs(null, isWaiting = true)
-                                        waitForNextPollOrSync(pollDelayMs, wakeupSignal)
-                                        continue
-                                    }
-
-                                    if (lockedVehicleId != candidate.vehicleId) {
-                                        lockedVehicleId = candidate.vehicleId
-                                        activeLockedVehicleId.set(candidate.vehicleId)
-                                        lockedVehicleRegNo = candidate.vehicleNumber
-                                        lockedTripId = null
-                                        lastConfirmedStopIndex = 0
-                                        gpsArrivalConfirmCount = 0
-                                        lockedOfflineStreak = 0
-                                        lastNotifiedStopIndex = -1
-                                        approachingAlertSent = false
-                                    } else if (!candidate.vehicleNumber.isNullOrBlank()) {
-                                        lockedVehicleRegNo = candidate.vehicleNumber
-                                    }
-                                }
-                            }
-
-                            val currentVehicleId = lockedVehicleId
-                            if (currentVehicleId == null) {
-                                pollDelayMs = computeAdaptiveDelayMs(null, isWaiting = true)
-                            } else {
-                                val matchingPushedTrip = pushedTrip?.takeIf { it.vehicleId == currentVehicleId }
-                                val response: VehicleTripDetailsResponse? = if (matchingPushedTrip != null) {
-                                    consecutiveErrors = 0
-                                    matchingPushedTrip.response
-                                } else {
-                                    val tripResult = repository.getVehicleTripDetails(currentVehicleId)
-                                    if (tripResult.isFailure) {
-                                        consecutiveErrors++
-                                        handleTransientError(
-                                            stalkerManager = stalkerManager,
-                                            target = target,
-                                            consecutiveErrors = consecutiveErrors
-                                        )?.let { return@launch }
-                                        pollDelayMs = errorBackoffMs(consecutiveErrors)
-                                        null
-                                    } else {
-                                        consecutiveErrors = 0
-                                        tripResult.getOrNull()!!.also {
-                                            stalkerManager.publishServiceVehicleTrip(currentVehicleId, it)
-                                        }
-                                    }
-                                }
                                 if (response != null) {
-                                    val rawEval = StalkerEvaluator.evaluateVehicleTrip(
-                                        response = response,
-                                        target = target,
-                                        minStopIndex = lastConfirmedStopIndex
-                                    )
-
-                                    if (rawEval?.routeMismatch == true) {
-                                        mismatchedVehicleIds.add(currentVehicleId)
-                                        lockedVehicleId = null
-                                        activeLockedVehicleId.set(-1)
-                                        lockedVehicleRegNo = null
-                                        lockedTripId = null
-                                        lastConfirmedStopIndex = 0
-                                        gpsArrivalConfirmCount = 0
-                                        lockedOfflineStreak = 0
-                                        waitForNextPollOrSync(MISMATCH_RETRY_MS, wakeupSignal)
-                                        continue
-                                    }
-
-                                    val eval = if (rawEval != null &&
-                                        lockedTripId != null &&
-                                        rawEval.tripId != null &&
-                                        rawEval.tripId != lockedTripId
-                                    ) {
-                                        lastConfirmedStopIndex = 0
-                                        gpsArrivalConfirmCount = 0
-                                        lastNotifiedStopIndex = -1
-                                        approachingAlertSent = false
-                                        lockedTripId = rawEval.tripId
+                                    val rawEval =
                                         StalkerEvaluator.evaluateVehicleTrip(
                                             response = response,
                                             target = target,
-                                            minStopIndex = 0
+                                            minStopIndex = lastConfirmedStopIndex,
                                         )
-                                    } else {
-                                        if (rawEval?.tripId != null && lockedTripId == null) {
+                                    val eval =
+                                        if (rawEval != null &&
+                                            lockedTripId != null &&
+                                            rawEval.tripId != null &&
+                                            rawEval.tripId != lockedTripId
+                                        ) {
+                                            lastConfirmedStopIndex = 0
+                                            gpsArrivalConfirmCount = 0
+                                            lastNotifiedStopIndex = -1
+                                            approachingAlertSent = false
                                             lockedTripId = rawEval.tripId
+                                            StalkerEvaluator.evaluateVehicleTrip(
+                                                response = response,
+                                                target = target,
+                                                minStopIndex = 0,
+                                            )
+                                        } else {
+                                            if (rawEval?.tripId != null && lockedTripId == null) {
+                                                lockedTripId = rawEval.tripId
+                                            }
+                                            rawEval
                                         }
-                                        rawEval
-                                    }
-
-                                    val regNo = response.liveLocation?.firstOrNull()?.vehicleNumber
-                                        ?: lockedVehicleRegNo
-                                        ?: "Bus #$currentVehicleId"
-                                    lockedVehicleRegNo = regNo
 
                                     if (eval == null) {
                                         gpsArrivalConfirmCount = 0
-                                        lockedOfflineStreak++
-                                        if (lockedOfflineStreak >= MAX_LOCKED_OFFLINE_STREAK) {
-                                            lockedVehicleId = null
-                                            activeLockedVehicleId.set(-1)
-                                        }
                                         stalkerManager.updateState {
                                             it.copy(
-                                                trackedVehicleId = currentVehicleId,
-                                                trackedVehicleRegNo = regNo,
-                                                statusText = "Tracking $regNo toward ${target.targetStationName}...",
+                                                statusText = "Waiting for live GPS from ${target.vehicleRegNo}...",
                                                 lastUpdatedMillis = System.currentTimeMillis(),
-                                                errorMessage = null
+                                                errorMessage = null,
                                             )
                                         }
                                         refreshOngoingIfChanged(stalkerManager.state.value)
@@ -495,50 +274,319 @@ class BusStalkerService : Service() {
                                         } else if (!eval.isAuthoritativeArrival) {
                                             gpsArrivalConfirmCount++
                                         }
-                                        lockedOfflineStreak = if (eval.isLive) 0 else lockedOfflineStreak + 1
-                                        val confirmNow = eval.isAuthoritativeArrival ||
-                                            gpsArrivalConfirmCount >= REQUIRED_GPS_CONFIRMATIONS
-                                        val finished = handleEvaluation(
-                                            stalkerManager = stalkerManager,
-                                            target = target,
-                                            vehicleId = currentVehicleId,
-                                            vehicleRegNo = regNo,
-                                            eval = eval,
-                                            confirmArrival = confirmNow,
-                                            lastNotifiedStopIndex = lastNotifiedStopIndex,
-                                            approachingAlertSent = approachingAlertSent,
-                                            onStopNotified = { lastNotifiedStopIndex = it },
-                                            onApproachingSent = { approachingAlertSent = true }
-                                        )
+                                        val liveReg =
+                                            response.liveLocation?.firstOrNull()?.vehicleNumber
+                                                ?: target.vehicleRegNo
+                                        val confirmNow =
+                                            eval.isAuthoritativeArrival ||
+                                                gpsArrivalConfirmCount >= REQUIRED_GPS_CONFIRMATIONS
+                                        val finished =
+                                            handleEvaluation(
+                                                stalkerManager = stalkerManager,
+                                                target = target,
+                                                vehicleId = target.vehicleId,
+                                                vehicleRegNo = liveReg,
+                                                eval = eval,
+                                                confirmArrival = confirmNow,
+                                                lastNotifiedStopIndex = lastNotifiedStopIndex,
+                                                approachingAlertSent = approachingAlertSent,
+                                                onStopNotified = { lastNotifiedStopIndex = it },
+                                                onApproachingSent = { approachingAlertSent = true },
+                                            )
                                         if (finished) return@launch
-                                        pollDelayMs = if (eval.targetReached) {
-                                            CONFIRM_ARRIVAL_POLL_MS
+                                        pollDelayMs =
+                                            if (eval.targetReached) {
+                                                CONFIRM_ARRIVAL_POLL_MS
+                                            } else {
+                                                computeAdaptiveDelayMs(eval, isWaiting = false)
+                                            }
+                                    }
+                                }
+                            }
+
+                            is StalkerTarget.Route -> {
+                                val now = System.currentTimeMillis()
+                                val pushedRoute =
+                                    pendingRouteDetails
+                                        .tryReceive()
+                                        .getOrNull()
+                                        ?.takeIf { it.routeParentId == target.routeParentId && it.direction == target.direction }
+                                val pushedTrip = pendingVehicleTrip.tryReceive().getOrNull()
+                                val hasMatchingPushedTrip = pushedTrip != null && pushedTrip.vehicleId == lockedVehicleId
+                                val shouldCheckRoute =
+                                    pushedRoute != null ||
+                                        (
+                                            !hasMatchingPushedTrip && (
+                                                lockedVehicleId == null ||
+                                                    lockedOfflineStreak >= MAX_LOCKED_OFFLINE_STREAK ||
+                                                    (
+                                                        now - lastRouteRevalidateAtMillis >= ROUTE_REVALIDATE_MS &&
+                                                            (stalkerManager.state.value.stopsRemaining ?: 99) > 5
+                                                    )
+                                            )
+                                        )
+
+                                if (shouldCheckRoute) {
+                                    if (now - lastMismatchClearedAtMillis >= ROUTE_REVALIDATE_MS) {
+                                        mismatchedVehicleIds.clear()
+                                        lastMismatchClearedAtMillis = now
+                                    }
+                                    val details =
+                                        if (pushedRoute != null) {
+                                            consecutiveErrors = 0
+                                            pushedRoute.response
                                         } else {
-                                            computeAdaptiveDelayMs(eval, isWaiting = false)
+                                            val routeResult = repository.getRouteDetails(target.routeParentId)
+                                            if (routeResult.isFailure) {
+                                                if (lockedVehicleId == null) {
+                                                    consecutiveErrors++
+                                                    handleTransientError(
+                                                        stalkerManager = stalkerManager,
+                                                        healthMonitor = healthMonitor,
+                                                        target = target,
+                                                        consecutiveErrors = consecutiveErrors,
+                                                    )?.let { return@launch }
+                                                    pollDelayMs = errorBackoffMs(consecutiveErrors)
+                                                    waitForNextPollOrSync(pollDelayMs, wakeupSignal)
+                                                    continue
+                                                }
+                                                null
+                                            } else {
+                                                routeResult.getOrNull()!!.also {
+                                                    stalkerManager.publishServiceRouteDetails(
+                                                        target.routeParentId,
+                                                        target.direction,
+                                                        it,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    if (details != null) {
+                                        lastRouteRevalidateAtMillis = now
+                                        val dirData = if (target.direction == 0) details.up else details.down
+                                        val stops = dirData?.stops.orEmpty()
+                                        if (stops.isNotEmpty()) {
+                                            cachedRouteStops = stops
+                                        }
+                                        val activeBuses = dirData?.activeBuses.orEmpty()
+                                        val candidate =
+                                            StalkerEvaluator.selectUpstreamCandidate(
+                                                activeBuses = activeBuses,
+                                                routeStops = cachedRouteStops,
+                                                targetStopIndex = target.targetStopIndex,
+                                                preferredVehicleId =
+                                                    if (lockedOfflineStreak >=
+                                                        MAX_LOCKED_OFFLINE_STREAK
+                                                    ) {
+                                                        null
+                                                    } else {
+                                                        lockedVehicleId
+                                                    },
+                                                excludedVehicleIds = mismatchedVehicleIds,
+                                            )
+
+                                        if (candidate == null || candidate.vehicleId == null) {
+                                            consecutiveErrors = 0
+                                            lockedVehicleId = null
+                                            activeLockedVehicleId.set(-1)
+                                            lockedVehicleRegNo = null
+                                            lockedTripId = null
+                                            lastConfirmedStopIndex = 0
+                                            gpsArrivalConfirmCount = 0
+                                            lockedOfflineStreak = 0
+                                            mismatchedVehicleIds.clear()
+                                            stalkerManager.updateState {
+                                                it.copy(
+                                                    trackedVehicleId = null,
+                                                    trackedVehicleRegNo = null,
+                                                    currentStopName = null,
+                                                    nextStopName = null,
+                                                    etaMinutesToTarget = null,
+                                                    etaClockTime = null,
+                                                    stopsRemaining = null,
+                                                    statusText = "Waiting for an approaching bus before ${target.targetStationName}...",
+                                                    lastUpdatedMillis = now,
+                                                    errorMessage = null,
+                                                )
+                                            }
+                                            refreshOngoingIfChanged(stalkerManager.state.value)
+                                            pollDelayMs = computeAdaptiveDelayMs(null, isWaiting = true)
+                                            waitForNextPollOrSync(pollDelayMs, wakeupSignal)
+                                            continue
+                                        }
+
+                                        if (lockedVehicleId != candidate.vehicleId) {
+                                            lockedVehicleId = candidate.vehicleId
+                                            activeLockedVehicleId.set(candidate.vehicleId)
+                                            lockedVehicleRegNo = candidate.vehicleNumber
+                                            lockedTripId = null
+                                            lastConfirmedStopIndex = 0
+                                            gpsArrivalConfirmCount = 0
+                                            lockedOfflineStreak = 0
+                                            lastNotifiedStopIndex = -1
+                                            approachingAlertSent = false
+                                        } else if (!candidate.vehicleNumber.isNullOrBlank()) {
+                                            lockedVehicleRegNo = candidate.vehicleNumber
+                                        }
+                                    }
+                                }
+
+                                val currentVehicleId = lockedVehicleId
+                                if (currentVehicleId == null) {
+                                    pollDelayMs = computeAdaptiveDelayMs(null, isWaiting = true)
+                                } else {
+                                    val matchingPushedTrip = pushedTrip?.takeIf { it.vehicleId == currentVehicleId }
+                                    val response: VehicleTripDetailsResponse? =
+                                        if (matchingPushedTrip != null) {
+                                            consecutiveErrors = 0
+                                            matchingPushedTrip.response
+                                        } else {
+                                            val tripResult = repository.getVehicleTripDetails(currentVehicleId)
+                                            if (tripResult.isFailure) {
+                                                consecutiveErrors++
+                                                handleTransientError(
+                                                    stalkerManager = stalkerManager,
+                                                    healthMonitor = healthMonitor,
+                                                    target = target,
+                                                    consecutiveErrors = consecutiveErrors,
+                                                )?.let { return@launch }
+                                                pollDelayMs = errorBackoffMs(consecutiveErrors)
+                                                null
+                                            } else {
+                                                consecutiveErrors = 0
+                                                tripResult.getOrNull()!!.also {
+                                                    stalkerManager.publishServiceVehicleTrip(currentVehicleId, it)
+                                                }
+                                            }
+                                        }
+                                    if (response != null) {
+                                        val rawEval =
+                                            StalkerEvaluator.evaluateVehicleTrip(
+                                                response = response,
+                                                target = target,
+                                                minStopIndex = lastConfirmedStopIndex,
+                                            )
+
+                                        if (rawEval?.routeMismatch == true) {
+                                            mismatchedVehicleIds.add(currentVehicleId)
+                                            lockedVehicleId = null
+                                            activeLockedVehicleId.set(-1)
+                                            lockedVehicleRegNo = null
+                                            lockedTripId = null
+                                            lastConfirmedStopIndex = 0
+                                            gpsArrivalConfirmCount = 0
+                                            lockedOfflineStreak = 0
+                                            waitForNextPollOrSync(MISMATCH_RETRY_MS, wakeupSignal)
+                                            continue
+                                        }
+
+                                        val eval =
+                                            if (rawEval != null &&
+                                                lockedTripId != null &&
+                                                rawEval.tripId != null &&
+                                                rawEval.tripId != lockedTripId
+                                            ) {
+                                                lastConfirmedStopIndex = 0
+                                                gpsArrivalConfirmCount = 0
+                                                lastNotifiedStopIndex = -1
+                                                approachingAlertSent = false
+                                                lockedTripId = rawEval.tripId
+                                                StalkerEvaluator.evaluateVehicleTrip(
+                                                    response = response,
+                                                    target = target,
+                                                    minStopIndex = 0,
+                                                )
+                                            } else {
+                                                if (rawEval?.tripId != null && lockedTripId == null) {
+                                                    lockedTripId = rawEval.tripId
+                                                }
+                                                rawEval
+                                            }
+
+                                        val regNo =
+                                            response.liveLocation?.firstOrNull()?.vehicleNumber
+                                                ?: lockedVehicleRegNo
+                                                ?: "Bus #$currentVehicleId"
+                                        lockedVehicleRegNo = regNo
+
+                                        if (eval == null) {
+                                            gpsArrivalConfirmCount = 0
+                                            lockedOfflineStreak++
+                                            if (lockedOfflineStreak >= MAX_LOCKED_OFFLINE_STREAK) {
+                                                lockedVehicleId = null
+                                                activeLockedVehicleId.set(-1)
+                                            }
+                                            stalkerManager.updateState {
+                                                it.copy(
+                                                    trackedVehicleId = currentVehicleId,
+                                                    trackedVehicleRegNo = regNo,
+                                                    statusText = "Tracking $regNo toward ${target.targetStationName}...",
+                                                    lastUpdatedMillis = System.currentTimeMillis(),
+                                                    errorMessage = null,
+                                                )
+                                            }
+                                            refreshOngoingIfChanged(stalkerManager.state.value)
+                                            pollDelayMs = computeAdaptiveDelayMs(null, isWaiting = true)
+                                        } else {
+                                            if (eval.currentStopIndex > lastConfirmedStopIndex) {
+                                                lastConfirmedStopIndex = eval.currentStopIndex
+                                            }
+                                            if (!eval.targetReached) {
+                                                gpsArrivalConfirmCount = 0
+                                            } else if (!eval.isAuthoritativeArrival) {
+                                                gpsArrivalConfirmCount++
+                                            }
+                                            lockedOfflineStreak = if (eval.isLive) 0 else lockedOfflineStreak + 1
+                                            val confirmNow =
+                                                eval.isAuthoritativeArrival ||
+                                                    gpsArrivalConfirmCount >= REQUIRED_GPS_CONFIRMATIONS
+                                            val finished =
+                                                handleEvaluation(
+                                                    stalkerManager = stalkerManager,
+                                                    target = target,
+                                                    vehicleId = currentVehicleId,
+                                                    vehicleRegNo = regNo,
+                                                    eval = eval,
+                                                    confirmArrival = confirmNow,
+                                                    lastNotifiedStopIndex = lastNotifiedStopIndex,
+                                                    approachingAlertSent = approachingAlertSent,
+                                                    onStopNotified = { lastNotifiedStopIndex = it },
+                                                    onApproachingSent = { approachingAlertSent = true },
+                                                )
+                                            if (finished) return@launch
+                                            pollDelayMs =
+                                                if (eval.targetReached) {
+                                                    CONFIRM_ARRIVAL_POLL_MS
+                                                } else {
+                                                    computeAdaptiveDelayMs(eval, isWaiting = false)
+                                                }
                                         }
                                     }
                                 }
                             }
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        consecutiveErrors++
+                        handleTransientError(
+                            stalkerManager = stalkerManager,
+                            healthMonitor = healthMonitor,
+                            target = target,
+                            consecutiveErrors = consecutiveErrors,
+                        )?.let { return@launch }
+                        pollDelayMs = errorBackoffMs(consecutiveErrors)
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    consecutiveErrors++
-                    handleTransientError(
-                        stalkerManager = stalkerManager,
-                        target = target,
-                        consecutiveErrors = consecutiveErrors
-                    )?.let { return@launch }
-                    pollDelayMs = errorBackoffMs(consecutiveErrors)
-                }
 
-                waitForNextPollOrSync(pollDelayMs, wakeupSignal)
+                    waitForNextPollOrSync(pollDelayMs, wakeupSignal)
+                }
             }
-        }
     }
 
-    private suspend fun waitForNextPollOrSync(delayMs: Long, wakeupSignal: Channel<Unit>) {
+    private suspend fun waitForNextPollOrSync(
+        delayMs: Long,
+        wakeupSignal: Channel<Unit>,
+    ) {
         withTimeoutOrNull(delayMs) {
             wakeupSignal.receive()
         }
@@ -554,31 +602,33 @@ class BusStalkerService : Service() {
         lastNotifiedStopIndex: Int,
         approachingAlertSent: Boolean,
         onStopNotified: (Int) -> Unit,
-        onApproachingSent: () -> Unit
+        onApproachingSent: () -> Unit,
     ): Boolean {
-        val labelPrefix = when (target) {
-            is StalkerTarget.Route -> "${target.routeNo} ($vehicleRegNo)"
-            is StalkerTarget.Vehicle -> vehicleRegNo
-        }
+        val labelPrefix =
+            when (target) {
+                is StalkerTarget.Route -> "${target.routeNo} ($vehicleRegNo)"
+                is StalkerTarget.Vehicle -> vehicleRegNo
+            }
 
         if (eval.targetReached && confirmArrival) {
             notificationHelper.postAlert(
                 title = "Arrived at ${target.targetStationName}",
                 body = "$labelPrefix has reached ${target.targetStationName}. Stalking ended.",
-                target = target
+                target = target,
             )
             stalkerManager.clearActiveStateFromService()
             stopForegroundAndSelf()
             return true
         }
 
-        val statusLine = when {
-            eval.targetReached -> "$labelPrefix arriving at ${target.targetStationName}"
-            eval.etaMinutesToTarget == null -> "Tracking $labelPrefix toward ${target.targetStationName}"
-            eval.etaMinutesToTarget == 0 -> "$labelPrefix arriving at ${target.targetStationName}"
-            eval.etaMinutesToTarget == 1 -> "Reaching ${target.targetStationName} in ~1 min"
-            else -> "Reaching ${target.targetStationName} in ~${eval.etaMinutesToTarget} mins"
-        }
+        val statusLine =
+            when {
+                eval.targetReached -> "$labelPrefix arriving at ${target.targetStationName}"
+                eval.etaMinutesToTarget == null -> "Tracking $labelPrefix toward ${target.targetStationName}"
+                eval.etaMinutesToTarget == 0 -> "$labelPrefix arriving at ${target.targetStationName}"
+                eval.etaMinutesToTarget == 1 -> "Reaching ${target.targetStationName} in ~1 min"
+                else -> "Reaching ${target.targetStationName} in ~${eval.etaMinutesToTarget} mins"
+            }
 
         stalkerManager.updateState {
             it.copy(
@@ -591,26 +641,26 @@ class BusStalkerService : Service() {
                 stopsRemaining = if (eval.targetReached) 0 else eval.stopsRemaining,
                 statusText = statusLine,
                 lastUpdatedMillis = System.currentTimeMillis(),
-                errorMessage = null
+                errorMessage = null,
             )
         }
         refreshOngoingIfChanged(stalkerManager.state.value)
 
         val currentIdx = eval.currentStopIndex
         val stopName = eval.currentStopName
-        if (target.alertOnEveryStop &&
-            currentIdx >= 0 &&
-            currentIdx > lastNotifiedStopIndex &&
-            !stopName.isNullOrBlank()
-        ) {
-            if (lastNotifiedStopIndex != -1) {
-                val etaHint = eval.etaMinutesToTarget?.let { " · ~$it min${if (it == 1) "" else "s"} to ${target.targetStationName}" }.orEmpty()
-                notificationHelper.postAlert(
-                    title = "$labelPrefix reached $stopName",
-                    body = "${eval.stopsRemaining} stop${if (eval.stopsRemaining == 1) "" else "s"} left$etaHint",
-                    target = target
-                )
-            }
+        val shouldAdvanceStop =
+            target.alertOnEveryStop &&
+                currentIdx >= 0 &&
+                currentIdx > lastNotifiedStopIndex &&
+                !stopName.isNullOrBlank()
+        if (shouldAdvanceStop) {
+            maybePostStopAlert(
+                target = target,
+                labelPrefix = labelPrefix,
+                stopName = stopName.orEmpty(),
+                eval = eval,
+                lastNotifiedStopIndex = lastNotifiedStopIndex,
+            )
             onStopNotified(currentIdx)
         }
 
@@ -620,7 +670,7 @@ class BusStalkerService : Service() {
             notificationHelper.postAlert(
                 title = "$labelPrefix approaching ${target.targetStationName}",
                 body = "Reaching ${target.targetStationName} $minsText",
-                target = target
+                target = target,
             )
             onApproachingSent()
         }
@@ -628,16 +678,49 @@ class BusStalkerService : Service() {
         return false
     }
 
-    private fun handleTransientError(
-        stalkerManager: StalkerManager,
+    private fun maybePostStopAlert(
         target: StalkerTarget,
-        consecutiveErrors: Int
+        labelPrefix: String,
+        stopName: String,
+        eval: StalkerTripEvaluation,
+        lastNotifiedStopIndex: Int,
+    ) {
+        if (lastNotifiedStopIndex == -1) return
+        val etaHint =
+            eval.etaMinutesToTarget
+                ?.let {
+                    " · ~$it min${if (it == 1) "" else "s"} to ${target.targetStationName}"
+                }.orEmpty()
+        notificationHelper.postAlert(
+            title = "$labelPrefix reached $stopName",
+            body = "${eval.stopsRemaining} stop${if (eval.stopsRemaining == 1) "" else "s"} left$etaHint",
+            target = target,
+        )
+    }
+
+    private suspend fun handleTransientError(
+        stalkerManager: StalkerManager,
+        healthMonitor: BmtcV1HealthMonitor,
+        target: StalkerTarget,
+        consecutiveErrors: Int,
     ): Unit? {
+        if (healthMonitor.isDown()) {
+            stopForegroundAndSelf()
+            return Unit
+        }
+        if (consecutiveErrors >= OUTAGE_CONFIRM_ERRORS) {
+            val stillUp = healthMonitor.confirmOutage()
+            if (!stillUp) {
+                stalkerManager.pauseForApiOutage()
+                stopForegroundAndSelf()
+                return Unit
+            }
+        }
         if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             notificationHelper.postAlert(
                 title = "Bus Stalker Paused",
                 body = "Stopped monitoring ${target.targetStationName} because BMTC servers didn't respond.",
-                target = target
+                target = target,
             )
             stalkerManager.clearActiveStateFromService()
             stopForegroundAndSelf()
@@ -646,7 +729,7 @@ class BusStalkerService : Service() {
         stalkerManager.updateState {
             it.copy(
                 errorMessage = "Reconnecting to BMTC...",
-                statusText = "Reconnecting · ${target.targetStationName}"
+                statusText = "Reconnecting · ${target.targetStationName}",
             )
         }
         refreshOngoingIfChanged(stalkerManager.state.value)
@@ -655,7 +738,7 @@ class BusStalkerService : Service() {
 
     private fun computeAdaptiveDelayMs(
         eval: StalkerTripEvaluation?,
-        isWaiting: Boolean
+        isWaiting: Boolean,
     ): Long {
         val screenOn = isScreenInteractive()
         if (isWaiting || eval == null) {
@@ -675,13 +758,12 @@ class BusStalkerService : Service() {
         return if (screenOn) FAR_SCREEN_ON_MS else FAR_SCREEN_OFF_MS
     }
 
-    private fun errorBackoffMs(consecutiveErrors: Int): Long {
-        return when {
+    private fun errorBackoffMs(consecutiveErrors: Int): Long =
+        when {
             consecutiveErrors <= 1 -> 20_000L
             consecutiveErrors == 2 -> 35_000L
             else -> 60_000L
         }
-    }
 
     private fun isScreenInteractive(): Boolean {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
@@ -697,24 +779,27 @@ class BusStalkerService : Service() {
 
     private suspend fun awaitNetworkAvailable(timeoutMs: Long) {
         if (isNetworkAvailable()) return
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: run {
-            delay(timeoutMs)
-            return
-        }
+        val cm =
+            getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: run {
+                delay(timeoutMs)
+                return
+            }
         withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine<Unit> { cont ->
-                val callback = object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) {
-                        if (cont.isActive) {
-                            runCatching { cm.unregisterNetworkCallback(this) }
-                            cont.resume(Unit)
+                val callback =
+                    object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            if (cont.isActive) {
+                                runCatching { cm.unregisterNetworkCallback(this) }
+                                cont.resume(Unit)
+                            }
                         }
                     }
-                }
-                val registered = runCatching {
-                    cm.registerDefaultNetworkCallback(callback)
-                    true
-                }.getOrDefault(false)
+                val registered =
+                    runCatching {
+                        cm.registerDefaultNetworkCallback(callback)
+                        true
+                    }.getOrDefault(false)
 
                 if (!registered) {
                     if (cont.isActive) cont.resume(Unit)
@@ -734,17 +819,18 @@ class BusStalkerService : Service() {
     }
 
     private fun refreshOngoingIfChanged(state: StalkerState) {
-        val signature = buildString {
-            append(state.trackedVehicleRegNo.orEmpty())
-            append('|')
-            append(state.etaMinutesToTarget)
-            append('|')
-            append(state.stopsRemaining)
-            append('|')
-            append(state.currentStopName.orEmpty())
-            append('|')
-            append(state.statusText)
-        }
+        val signature =
+            buildString {
+                append(state.trackedVehicleRegNo.orEmpty())
+                append('|')
+                append(state.etaMinutesToTarget)
+                append('|')
+                append(state.stopsRemaining)
+                append('|')
+                append(state.currentStopName.orEmpty())
+                append('|')
+                append(state.statusText)
+            }
         if (signature == lastOngoingSignature) return
         lastOngoingSignature = signature
         val notification = notificationHelper.buildOngoingNotification(state)
@@ -767,6 +853,10 @@ class BusStalkerService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun Channel<*>.drain() {
+        while (tryReceive().isSuccess) Unit
+    }
+
     companion object {
         const val ACTION_START = "vasuki.nammabmtc.action.START_STALKER"
         const val ACTION_STOP = "vasuki.nammabmtc.action.STOP_STALKER"
@@ -783,6 +873,7 @@ class BusStalkerService : Service() {
         private const val OFFLINE_WAIT_TIMEOUT_MS = 120_000L
         private const val ROUTE_REVALIDATE_MS = 3 * 60 * 1000L
         private const val MAX_LOCKED_OFFLINE_STREAK = 3
+        private const val OUTAGE_CONFIRM_ERRORS = 2
         private const val MAX_CONSECUTIVE_ERRORS = 15
         private const val MAX_SESSION_MS = 3 * 60 * 60 * 1000L
     }

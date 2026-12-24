@@ -10,7 +10,7 @@ data class StopSearchResponse(
     @SerializedName("Issuccess")
     val isSuccess: Boolean? = null,
     @SerializedName("responsecode")
-    val responseCode: Int? = null
+    val responseCode: Int? = null,
 )
 
 data class StopSearchItem(
@@ -26,7 +26,7 @@ data class StopSearchItem(
     val routeTypeId: String? = null,
     @SerializedName("routeno")
     val routeNo: String? = null,
-    val v2StopId: String? = null
+    val v2StopId: String? = null,
 )
 
 data class TripPlannerResponse(
@@ -37,12 +37,12 @@ data class TripPlannerResponse(
     @SerializedName("Issuccess")
     val isSuccess: Boolean? = null,
     @SerializedName("responsecode")
-    val responseCode: Int? = null
+    val responseCode: Int? = null,
 )
 
 data class TripPlannerData(
     @SerializedName("transferRoutes")
-    val transferRoutes: List<List<RouteLegItem>>? = null
+    val transferRoutes: List<List<RouteLegItem>>? = null,
 )
 
 data class RouteLegItem(
@@ -90,5 +90,5 @@ data class RouteLegItem(
     val frequencyMinutes: Int? = null,
     val v2TotalFare: Double? = null,
     val v2LegFare: Double? = null,
-    val isV2FareIncomplete: Boolean = false
+    val isV2FareIncomplete: Boolean = false,
 )

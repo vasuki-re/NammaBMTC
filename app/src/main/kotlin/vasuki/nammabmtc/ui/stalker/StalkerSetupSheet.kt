@@ -67,17 +67,18 @@ fun StalkerSetupSheet(
     stops: List<StalkerStopOption>,
     initialSelectedIndex: Int?,
     onStartStalking: (selectedStop: StalkerStopOption, alertOnEveryStop: Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val defaultIndex = remember(stops, initialSelectedIndex) {
-        val initialStop = initialSelectedIndex?.let { idx -> stops.firstOrNull { it.index == idx } }
-        when {
-            initialStop != null && !initialStop.isPassed -> initialStop.index
-            else -> stops.firstOrNull { !it.isPassed }?.index ?: -1
+    val defaultIndex =
+        remember(stops, initialSelectedIndex) {
+            val initialStop = initialSelectedIndex?.let { idx -> stops.firstOrNull { it.index == idx } }
+            when {
+                initialStop != null && !initialStop.isPassed -> initialStop.index
+                else -> stops.firstOrNull { !it.isPassed }?.index ?: -1
+            }
         }
-    }
     var selectedStopIndex by remember(defaultIndex) { mutableIntStateOf(defaultIndex) }
     var alertModeIndex by remember { mutableIntStateOf(0) }
     var permissionDeniedNote by remember { mutableStateOf(false) }
@@ -92,46 +93,48 @@ fun StalkerSetupSheet(
 
     val selectedStop = stops.firstOrNull { it.index == selectedStopIndex && !it.isPassed }
     val alertOnEveryStop = alertModeIndex == 1
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val target = selectedStop
-        if (granted && target != null) {
-            permissionDeniedNote = false
-            onStartStalking(target, alertOnEveryStop)
-        } else {
-            permissionDeniedNote = true
+    val permissionLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+        ) { granted ->
+            val target = selectedStop
+            if (granted && target != null) {
+                permissionDeniedNote = false
+                onStartStalking(target, alertOnEveryStop)
+            } else {
+                permissionDeniedNote = true
+            }
         }
-    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null
+        dragHandle = null,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.NotificationsActive,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(22.dp),
                     )
                     Column {
                         Text(
@@ -140,25 +143,25 @@ fun StalkerSetupSheet(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -169,13 +172,13 @@ fun StalkerSetupSheet(
                 text = "ALERT MODE",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(6.dp))
             ShadcnSegmentedControl(
                 items = listOf("Approach & Arrival", "Every Stop"),
                 selectedIndex = alertModeIndex,
-                onItemSelected = { alertModeIndex = it }
+                onItemSelected = { alertModeIndex = it },
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -186,7 +189,7 @@ fun StalkerSetupSheet(
                 text = "TARGET DESTINATION STOP",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -195,84 +198,85 @@ fun StalkerSetupSheet(
                     text = "No stops are available for this trip yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 16.dp)
+                    modifier = Modifier.padding(vertical = 16.dp),
                 )
             } else {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 280.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(stops, key = { "${it.index}_${it.stationId}_${it.stationName}" }) { stop ->
                         val isSelected = stop.index == selectedStopIndex && !stop.isPassed
                         val rowShape = RoundedCornerShape(12.dp)
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(rowShape)
-                                .background(
-                                    when {
-                                        isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                                        stop.isPassed -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                                        else -> MaterialTheme.colorScheme.surfaceVariant
-                                    }
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outline
-                                    },
-                                    shape = rowShape
-                                )
-                                .then(
-                                    if (!stop.isPassed) {
-                                        Modifier.clickable { selectedStopIndex = stop.index }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(rowShape)
+                                    .background(
+                                        when {
+                                            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                            stop.isPassed -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                            else -> MaterialTheme.colorScheme.surfaceVariant
+                                        },
+                                    ).border(
+                                        width = 1.dp,
+                                        color =
+                                            if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outline
+                                            },
+                                        shape = rowShape,
+                                    ).then(
+                                        if (!stop.isPassed) {
+                                            Modifier.clickable { selectedStopIndex = stop.index }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ).padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isSelected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.surface
-                                        }
-                                    )
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outline
-                                        },
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
+                                modifier =
+                                    Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.surface
+                                            },
+                                        ).border(
+                                            width = 1.dp,
+                                            color =
+                                                if (isSelected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.outline
+                                                },
+                                            shape = CircleShape,
+                                        ),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 if (isSelected) {
                                     Icon(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(14.dp),
                                     )
                                 } else {
                                     Text(
                                         text = "${stop.index + 1}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -284,19 +288,20 @@ fun StalkerSetupSheet(
                                     text = stop.stationName,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (stop.isPassed && !isSelected) {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
+                                    color =
+                                        if (stop.isPassed && !isSelected) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 if (!stop.etaText.isNullOrBlank()) {
                                     Text(
                                         text = "ETA ${stop.etaText}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -315,47 +320,48 @@ fun StalkerSetupSheet(
                 Text(
                     text = "Notification permission is required so Bus Stalker can alert you in the background.",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error
+                    color = MaterialTheme.colorScheme.error,
                 )
             } else if (selectedStop != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = "Stalking ends automatically when the bus reaches ${selectedStop.stationName}.",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (stops.isNotEmpty() && stops.all { it.isPassed }) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = "All stops on this trip are already marked passed.",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
             Spacer(modifier = Modifier.height(14.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ShadcnButton(
                     text = "Cancel",
                     onClick = onDismiss,
                     variant = ShadcnButtonVariant.OUTLINE,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 )
                 ShadcnButton(
                     text = "Start Stalking",
                     onClick = {
                         val target = selectedStop ?: return@ShadcnButton
-                        val hasNotifPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.POST_NOTIFICATIONS
-                            ) == PackageManager.PERMISSION_GRANTED
-                        } else {
-                            true
-                        }
+                        val hasNotifPerm =
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS,
+                                ) == PackageManager.PERMISSION_GRANTED
+                            } else {
+                                true
+                            }
                         if (hasNotifPerm) {
                             permissionDeniedNote = false
                             onStartStalking(target, alertOnEveryStop)
@@ -365,7 +371,7 @@ fun StalkerSetupSheet(
                     },
                     enabled = selectedStop != null,
                     leadingIcon = Icons.Default.NotificationsActive,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 )
             }
         }

@@ -17,7 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.NearMe
@@ -27,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -40,7 +39,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import vasuki.nammabmtc.data.model.RouteSearchItem
 import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.ui.components.ShadcnButton
 import vasuki.nammabmtc.ui.components.ShadcnButtonVariant
@@ -50,9 +48,8 @@ import vasuki.nammabmtc.ui.components.ShadcnInput
 @Composable
 fun PresetEditSheet(
     viewModel: PresetsViewModel,
-    snackbarHostState: SnackbarHostState,
     onSave: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     val state = viewModel.editState.collectAsState().value ?: return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -65,32 +62,33 @@ fun PresetEditSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null
+        dragHandle = null,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = if (isEditing) "Edit Preset" else "New Preset",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -104,7 +102,7 @@ fun PresetEditSheet(
                 onValueChange = { viewModel.updateName(it) },
                 placeholder = "e.g. Daily Commute",
                 leadingIcon = null,
-                imeAction = ImeAction.Next
+                imeAction = ImeAction.Next,
             )
 
             Spacer(modifier = Modifier.size(16.dp))
@@ -116,13 +114,13 @@ fun PresetEditSheet(
                 onValueChange = { viewModel.updateOriginQuery(it) },
                 placeholder = "Origin stop",
                 leadingIcon = Icons.Default.Place,
-                imeAction = ImeAction.Next
+                imeAction = ImeAction.Next,
             )
             if (state.originSuggestions.isNotEmpty()) {
                 Spacer(modifier = Modifier.size(4.dp))
                 StopSuggestionList(
                     stops = state.originSuggestions,
-                    onSelect = { viewModel.selectOrigin(it) }
+                    onSelect = { viewModel.selectOrigin(it) },
                 )
             }
             Spacer(modifier = Modifier.size(8.dp))
@@ -131,13 +129,13 @@ fun PresetEditSheet(
                 onValueChange = { viewModel.updateDestinationQuery(it) },
                 placeholder = "Destination stop",
                 leadingIcon = Icons.Default.NearMe,
-                imeAction = ImeAction.Next
+                imeAction = ImeAction.Next,
             )
             if (state.destinationSuggestions.isNotEmpty()) {
                 Spacer(modifier = Modifier.size(4.dp))
                 StopSuggestionList(
                     stops = state.destinationSuggestions,
-                    onSelect = { viewModel.selectDestination(it) }
+                    onSelect = { viewModel.selectDestination(it) },
                 )
             }
             if (partialJourney && !hasJourney) {
@@ -145,7 +143,7 @@ fun PresetEditSheet(
                 Text(
                     text = "Add both stops to save the journey.",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -157,30 +155,31 @@ fun PresetEditSheet(
                 value = state.routeQuery,
                 onValueChange = { viewModel.updateRouteQuery(it) },
                 placeholder = "Search route number",
-                leadingIcon = Icons.Default.AltRoute,
-                imeAction = ImeAction.Next
+                leadingIcon = Icons.AutoMirrored.Filled.AltRoute,
+                imeAction = ImeAction.Next,
             )
             if (state.routeQuery.trim().length >= 2 && state.isSearchingRoutes && state.routeResults.isEmpty()) {
                 Spacer(modifier = Modifier.size(6.dp))
                 Text(
                     text = "Searching routes...",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (state.routeResults.isNotEmpty()) {
                 Spacer(modifier = Modifier.size(4.dp))
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 180.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                            .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     state.routeResults.forEach { route ->
                         RouteResultRow(
                             label = route.routeNo.orEmpty(),
-                            onClick = { viewModel.addRoute(route) }
+                            onClick = { viewModel.addRoute(route) },
                         )
                     }
                 }
@@ -192,7 +191,7 @@ fun PresetEditSheet(
             ) {
                 RouteResultRow(
                     label = "Use \"${state.routeQuery.trim()}\" as typed",
-                    onClick = { viewModel.addRouteManual() }
+                    onClick = { viewModel.addRouteManual() },
                 )
             }
             if (state.selectedRoutes.isNotEmpty()) {
@@ -200,9 +199,9 @@ fun PresetEditSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     state.selectedRoutes.forEach { route ->
                         SelectedChipRow(
-                            icon = Icons.Default.AltRoute,
+                            icon = Icons.AutoMirrored.Filled.AltRoute,
                             label = route.routeNo,
-                            onRemove = { viewModel.removeRoute(route.routeNo) }
+                            onRemove = { viewModel.removeRoute(route.routeNo) },
                         )
                     }
                 }
@@ -220,13 +219,13 @@ fun PresetEditSheet(
                     leadingIcon = Icons.Default.DirectionsBus,
                     imeAction = ImeAction.Done,
                     onSearch = { viewModel.addVehicle() },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 ShadcnButton(
                     text = "Add",
                     onClick = { viewModel.addVehicle() },
-                    variant = ShadcnButtonVariant.OUTLINE
+                    variant = ShadcnButtonVariant.OUTLINE,
                 )
             }
             if (state.selectedVehicles.isNotEmpty()) {
@@ -236,7 +235,7 @@ fun PresetEditSheet(
                         SelectedChipRow(
                             icon = Icons.Default.DirectionsBus,
                             label = vehicle,
-                            onRemove = { viewModel.removeVehicle(vehicle) }
+                            onRemove = { viewModel.removeVehicle(vehicle) },
                         )
                     }
                 }
@@ -248,7 +247,7 @@ fun PresetEditSheet(
                 text = if (isEditing) "Save Changes" else "Save Preset",
                 onClick = onSave,
                 modifier = Modifier.fillMaxWidth(),
-                enabled = state.name.isNotBlank()
+                enabled = state.name.isNotBlank(),
             )
         }
     }
@@ -260,27 +259,28 @@ private fun SectionLabel(title: String) {
         text = title,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
 @Composable
 private fun StopSuggestionList(
     stops: List<StopSearchItem>,
-    onSelect: (StopSearchItem) -> Unit
+    onSelect: (StopSearchItem) -> Unit,
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 180.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 180.dp)
+                .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         stops.forEach { stop ->
             SuggestionRow(
                 icon = Icons.Default.Place,
                 label = stop.routeName.orEmpty(),
-                onClick = { onSelect(stop) }
+                onClick = { onSelect(stop) },
             )
         }
     }
@@ -290,23 +290,24 @@ private fun StopSuggestionList(
 private fun SuggestionRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(16.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
@@ -315,7 +316,7 @@ private fun SuggestionRow(
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -323,23 +324,24 @@ private fun SuggestionRow(
 @Composable
 private fun RouteResultRow(
     label: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Icon(
-            imageVector = Icons.Default.AltRoute,
+            imageVector = Icons.AutoMirrored.Filled.AltRoute,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(16.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
@@ -348,13 +350,13 @@ private fun RouteResultRow(
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = "Add",
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            color = MaterialTheme.colorScheme.primary,
         )
     }
 }
@@ -363,22 +365,23 @@ private fun RouteResultRow(
 private fun SelectedChipRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(16.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
@@ -387,14 +390,14 @@ private fun SelectedChipRow(
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
         )
         IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
             Icon(
                 imageVector = Icons.Default.Close,
                 contentDescription = "Remove",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(16.dp),
             )
         }
     }

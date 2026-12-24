@@ -13,25 +13,28 @@ data class AppUpdateInfo(
     val versionName: String,
     val versionCode: Long,
     val downloadUrl: String,
-    val changelog: String
+    val changelog: String,
 )
 
-class AppUpdateRepository(private val context: Context) {
-
-    suspend fun checkForUpdate(): AppUpdateInfo? = withContext(Dispatchers.IO) {
-        val urls = listOf(
-            "https://cdn.jsdelivr.net/gh/vasuki-re/NammaBMTC@main/changelog.txt",
-            "https://raw.githubusercontent.com/vasuki-re/NammaBMTC/main/changelog.txt"
-        )
-        for (urlString in urls) {
-            val info = fetchFromUrl(urlString)
-            if (info != null) return@withContext info
+class AppUpdateRepository(
+    private val context: Context,
+) {
+    suspend fun checkForUpdate(): AppUpdateInfo? =
+        withContext(Dispatchers.IO) {
+            val urls =
+                listOf(
+                    "https://cdn.jsdelivr.net/gh/vasuki-re/NammaBMTC@main/changelog.txt",
+                    "https://raw.githubusercontent.com/vasuki-re/NammaBMTC/main/changelog.txt",
+                )
+            for (urlString in urls) {
+                val info = fetchFromUrl(urlString)
+                if (info != null) return@withContext info
+            }
+            null
         }
-        null
-    }
 
-    private fun fetchFromUrl(urlString: String): AppUpdateInfo? {
-        return runCatching {
+    private fun fetchFromUrl(urlString: String): AppUpdateInfo? =
+        runCatching {
             val url = URL(urlString)
             val conn = url.openConnection() as HttpURLConnection
             conn.connectTimeout = 5000
@@ -61,26 +64,26 @@ class AppUpdateRepository(private val context: Context) {
             reader.close()
             conn.disconnect()
 
-            val currentVersionCode = runCatching {
-                val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    pInfo.longVersionCode
-                } else {
-                    @Suppress("DEPRECATION")
-                    pInfo.versionCode.toLong()
-                }
-            }.getOrDefault(0L)
+            val currentVersionCode =
+                runCatching {
+                    val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        pInfo.longVersionCode
+                    } else {
+                        @Suppress("DEPRECATION")
+                        pInfo.versionCode.toLong()
+                    }
+                }.getOrDefault(0L)
 
             if (remoteVersionCode > currentVersionCode && link.isNotBlank()) {
                 AppUpdateInfo(
                     versionName = versionName,
                     versionCode = remoteVersionCode,
                     downloadUrl = link,
-                    changelog = changelog.toString().trim()
+                    changelog = changelog.toString().trim(),
                 )
             } else {
                 null
             }
         }.getOrNull()
-    }
 }

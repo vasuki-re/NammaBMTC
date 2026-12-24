@@ -37,52 +37,57 @@ import vasuki.nammabmtc.ui.components.ShadcnBadge
 fun StalkActionPill(
     isStalking: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         onClick = onClick,
         modifier = modifier.defaultMinSize(minHeight = 40.dp),
         shape = RoundedCornerShape(50),
-        color = if (isStalking) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        },
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isStalking) {
-                MaterialTheme.colorScheme.primary
+        color =
+            if (isStalking) {
+                MaterialTheme.colorScheme.primaryContainer
             } else {
-                MaterialTheme.colorScheme.outline
-            }
-        )
+                MaterialTheme.colorScheme.surfaceVariant
+            },
+        border =
+            BorderStroke(
+                width = 1.dp,
+                color =
+                    if (isStalking) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.outline
+                    },
+            ),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(
                 imageVector = if (isStalking) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone,
                 contentDescription = null,
-                tint = if (isStalking) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                modifier = Modifier.size(16.dp)
+                tint =
+                    if (isStalking) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                modifier = Modifier.size(16.dp),
             )
             Text(
                 text = if (isStalking) "Stalking" else "Stalk",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (isStalking) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
+                color =
+                    if (isStalking) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
             )
         }
     }
@@ -92,58 +97,63 @@ fun StalkActionPill(
 fun ActiveStalkerBanner(
     stalkerState: StalkerState,
     onStop: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     if (!stalkerState.isActive) return
     val target = stalkerState.target ?: return
 
-    val subject = when (target) {
-        is StalkerTarget.Vehicle -> target.vehicleRegNo
-        is StalkerTarget.Route -> stalkerState.trackedVehicleRegNo?.let { "${target.routeNo} · $it" } ?: target.routeNo
-    }
-
-    val etaBadge = when (val mins = stalkerState.etaMinutesToTarget) {
-        null -> "ACTIVE"
-        0 -> "ARRIVING"
-        else -> "~$mins MIN"
-    }
-
-    val detail = buildString {
-        append(stalkerState.statusText.ifBlank { "Stalking toward ${target.targetStationName}" })
-        stalkerState.stopsRemaining?.let { rem ->
-            if (rem > 0) append(" · $rem stop${if (rem == 1) "" else "s"} left")
+    val subject =
+        when (target) {
+            is StalkerTarget.Vehicle -> target.vehicleRegNo
+            is StalkerTarget.Route -> stalkerState.trackedVehicleRegNo?.let { "${target.routeNo} · $it" } ?: target.routeNo
         }
-    }
+
+    val etaBadge =
+        when (val mins = stalkerState.etaMinutesToTarget) {
+            null -> "ACTIVE"
+            0 -> "ARRIVING"
+            else -> "~$mins MIN"
+        }
+
+    val detail =
+        buildString {
+            append(stalkerState.statusText.ifBlank { "Stalking toward ${target.targetStationName}" })
+            stalkerState.stopsRemaining?.let { rem ->
+                if (rem > 0) append(" · $rem stop${if (rem == 1) "" else "s"} left")
+            }
+        }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(12.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics(mergeDescendants = true) {},
-                verticalAlignment = Alignment.CenterVertically
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     imageVector = Icons.Default.NotificationsActive,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
                             text = "Stalking $subject",
@@ -152,13 +162,13 @@ fun ActiveStalkerBanner(
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         ShadcnBadge(
                             text = etaBadge,
                             backgroundColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
-                            borderColor = MaterialTheme.colorScheme.primary
+                            borderColor = MaterialTheme.colorScheme.primary,
                         )
                     }
                     Text(
@@ -166,7 +176,7 @@ fun ActiveStalkerBanner(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -177,15 +187,16 @@ fun ActiveStalkerBanner(
                 onClick = onStop,
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                colors =
+                    ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.Stop,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
@@ -193,7 +204,7 @@ fun ActiveStalkerBanner(
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
                 )
             }
         }

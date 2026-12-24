@@ -25,11 +25,10 @@ data class StalkerTripEvaluation(
     val isAuthoritativeArrival: Boolean,
     val isLive: Boolean,
     val routeMismatch: Boolean = false,
-    val tripId: Long? = null
+    val tripId: Long? = null,
 )
 
 object StalkerEvaluator {
-
     private const val ARRIVAL_RADIUS_METERS = 90.0
     private const val ARRIVAL_PROXIMITY_KM = 0.10
     private const val STALE_ARRIVAL_DISTANCE_METERS = 1500.0
@@ -43,10 +42,13 @@ object StalkerEvaluator {
     private const val MAX_LON = 80.0
 
     fun normalizeStopName(name: String?): String =
-        name.orEmpty().trim().lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+        name
+            .orEmpty()
+            .trim()
+            .lowercase(Locale.ROOT)
+            .filter { it.isLetterOrDigit() }
 
-    private fun normalizeStopBaseName(name: String?): String =
-        normalizeStopName(name.orEmpty().substringBefore("("))
+    private fun normalizeStopBaseName(name: String?): String = normalizeStopName(name.orEmpty().substringBefore("("))
 
     fun isStopMarkedArrived(stop: RouteStopItem): Boolean =
         !stop.actualArrivalTime.isNullOrBlank() &&
@@ -60,7 +62,7 @@ object StalkerEvaluator {
 
     fun isLiveFeed(
         live: LiveLocationItem?,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
     ): Boolean {
         if (live == null) return false
         if (live.tripStatus != null && live.tripStatus == 0.0) return false
@@ -76,7 +78,7 @@ object StalkerEvaluator {
         stops: List<RouteStopItem>,
         targetStationId: Int?,
         targetStationName: String,
-        preferredIndex: Int? = null
+        preferredIndex: Int? = null,
     ): Int {
         if (stops.isEmpty()) return -1
 
@@ -99,9 +101,10 @@ object StalkerEvaluator {
 
             val normTargetBase = normalizeStopBaseName(targetStationName)
             if (normTargetBase.isNotEmpty()) {
-                val baseMatches = stops.indices.filter {
-                    normalizeStopBaseName(stops[it].stationName) == normTargetBase
-                }
+                val baseMatches =
+                    stops.indices.filter {
+                        normalizeStopBaseName(stops[it].stationName) == normTargetBase
+                    }
                 if (baseMatches.isNotEmpty()) return pickBest(baseMatches)
             }
         }
@@ -111,7 +114,7 @@ object StalkerEvaluator {
     fun resolveVehicleStopIndex(
         stops: List<RouteStopItem>,
         live: LiveLocationItem?,
-        minIndex: Int = 0
+        minIndex: Int = 0,
     ): Int {
         if (stops.isEmpty()) return -1
 
@@ -129,10 +132,11 @@ object StalkerEvaluator {
                 isValidCoordinate(live.latitude, live.longitude) &&
                 isValidCoordinate(stops[boundIdx].latitude, stops[boundIdx].longitude)
             ) {
-                val distToBound = EtaParser.distanceMeters(
-                    LatLng(live.latitude!!, live.longitude!!),
-                    LatLng(stops[boundIdx].latitude!!, stops[boundIdx].longitude!!)
-                )
+                val distToBound =
+                    EtaParser.distanceMeters(
+                        LatLng(live.latitude!!, live.longitude!!),
+                        LatLng(stops[boundIdx].latitude!!, stops[boundIdx].longitude!!),
+                    )
                 if (distToBound <= ARRIVAL_RADIUS_METERS) {
                     return boundIdx
                 }
@@ -150,21 +154,23 @@ object StalkerEvaluator {
             return (nextStopIdx - 1).coerceAtLeast(floorIndex)
         }
 
-        val upcomingByDist = (floorIndex..stops.lastIndex)
-            .filter { stops[it].stopStatusDistance != null && stops[it].stopStatusDistance!! < 990.0 }
-            .minByOrNull { stops[it].stopStatusDistance!! }
+        val upcomingByDist =
+            (floorIndex..stops.lastIndex)
+                .filter { stops[it].stopStatusDistance != null && stops[it].stopStatusDistance!! < 990.0 }
+                .minByOrNull { stops[it].stopStatusDistance!! }
         if (upcomingByDist != null) {
             val dKm = stops[upcomingByDist].stopStatusDistance!!
             return if (dKm <= ARRIVAL_PROXIMITY_KM) upcomingByDist else (upcomingByDist - 1).coerceAtLeast(floorIndex)
         }
 
-        val searchEnd = if (minIndex > 0) {
-            (floorIndex + MAX_GPS_LOOKAHEAD_STOPS).coerceAtMost(stops.lastIndex)
-        } else if (isLoopVehicleRoute(stops) && isNearStop(live?.latitude, live?.longitude, stops.first())) {
-            0
-        } else {
-            stops.lastIndex
-        }
+        val searchEnd =
+            if (minIndex > 0) {
+                (floorIndex + MAX_GPS_LOOKAHEAD_STOPS).coerceAtMost(stops.lastIndex)
+            } else if (isLoopVehicleRoute(stops) && isNearStop(live?.latitude, live?.longitude, stops.first())) {
+                0
+            } else {
+                stops.lastIndex
+            }
 
         val gpsIdx = findClosestStopIndexInRange(stops, live?.latitude, live?.longitude, floorIndex, searchEnd)
         return if (gpsIdx != -1) gpsIdx else floorIndex
@@ -173,7 +179,7 @@ object StalkerEvaluator {
     private fun findMatchingStopIndexForward(
         stops: List<RouteStopItem>,
         stopNameRaw: String?,
-        fromIndex: Int
+        fromIndex: Int,
     ): Int? {
         val normFull = normalizeStopName(stopNameRaw)
         val normBase = normalizeStopBaseName(stopNameRaw)
@@ -196,7 +202,7 @@ object StalkerEvaluator {
         lat: Double?,
         lon: Double?,
         startIndex: Int,
-        endIndex: Int
+        endIndex: Int,
     ): Int {
         if (stops.isEmpty() || !isValidCoordinate(lat, lon) || startIndex > endIndex) return -1
         val busPos = LatLng(lat!!, lon!!)
@@ -220,7 +226,7 @@ object StalkerEvaluator {
     fun findClosestRouteStopIndex(
         stops: List<RouteStopDetail>,
         lat: Double?,
-        lon: Double?
+        lon: Double?,
     ): Int {
         if (stops.isEmpty() || !isValidCoordinate(lat, lon)) return -1
         if (isLoopRouteDetail(stops) && isNearRouteDetailStop(lat, lon, stops.first())) {
@@ -246,28 +252,30 @@ object StalkerEvaluator {
         routeStops: List<RouteStopDetail>,
         targetStopIndex: Int,
         preferredVehicleId: Int?,
-        excludedVehicleIds: Set<Int> = emptySet()
+        excludedVehicleIds: Set<Int> = emptySet(),
     ): ActiveBusItem? {
         if (activeBuses.isEmpty() || routeStops.isEmpty()) return null
         val boundedTarget = targetStopIndex.coerceIn(0, routeStops.lastIndex)
         val maxCandidateIndex = if (boundedTarget == 0) 0 else boundedTarget - 1
 
-        val candidates = activeBuses.mapNotNull { bus ->
-            val vId = bus.vehicleId ?: return@mapNotNull null
-            if (vId in excludedVehicleIds) return@mapNotNull null
-            val busStopIdx = findClosestRouteStopIndex(routeStops, bus.centerLat, bus.centerLong)
-            if (busStopIdx == -1) return@mapNotNull null
-            val limitIndex = if (preferredVehicleId != null && vId == preferredVehicleId) {
-                boundedTarget
-            } else {
-                maxCandidateIndex
+        val candidates =
+            activeBuses.mapNotNull { bus ->
+                val vId = bus.vehicleId ?: return@mapNotNull null
+                if (vId in excludedVehicleIds) return@mapNotNull null
+                val busStopIdx = findClosestRouteStopIndex(routeStops, bus.centerLat, bus.centerLong)
+                if (busStopIdx == -1) return@mapNotNull null
+                val limitIndex =
+                    if (preferredVehicleId != null && vId == preferredVehicleId) {
+                        boundedTarget
+                    } else {
+                        maxCandidateIndex
+                    }
+                if (busStopIdx <= limitIndex) {
+                    Triple(bus, vId, busStopIdx)
+                } else {
+                    null
+                }
             }
-            if (busStopIdx <= limitIndex) {
-                Triple(bus, vId, busStopIdx)
-            } else {
-                null
-            }
-        }
         if (candidates.isEmpty()) return null
 
         if (preferredVehicleId != null) {
@@ -275,20 +283,21 @@ object StalkerEvaluator {
         }
 
         val now = System.currentTimeMillis()
-        return candidates.maxWithOrNull(
-            compareBy<Triple<ActiveBusItem, Int, Int>> {
-                val ts = EtaParser.parseRefreshTimestampMillis(it.first.lastRefreshOn)
-                val fresh = ts != null && (now - ts) in -LIVE_FEED_FUTURE_SKEW_MS..LIVE_FEED_MAX_AGE_MS
-                if (fresh) 1 else 0
-            }.thenBy { it.third }
-        )?.first
+        return candidates
+            .maxWithOrNull(
+                compareBy<Triple<ActiveBusItem, Int, Int>> {
+                    val ts = EtaParser.parseRefreshTimestampMillis(it.first.lastRefreshOn)
+                    val fresh = ts != null && (now - ts) in -LIVE_FEED_FUTURE_SKEW_MS..LIVE_FEED_MAX_AGE_MS
+                    if (fresh) 1 else 0
+                }.thenBy { it.third },
+            )?.first
     }
 
     fun evaluateVehicleTrip(
         response: VehicleTripDetailsResponse,
         target: StalkerTarget,
         minStopIndex: Int = 0,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
     ): StalkerTripEvaluation? {
         val stops = response.routeDetails.orEmpty()
         val live = response.liveLocation?.firstOrNull()
@@ -310,33 +319,36 @@ object StalkerEvaluator {
                     isAuthoritativeArrival = false,
                     isLive = isLive,
                     routeMismatch = true,
-                    tripId = tripId
+                    tripId = tripId,
                 )
             }
         }
 
-        val preferredIndex = when (target) {
-            is StalkerTarget.Vehicle -> target.targetStopIndex
-            is StalkerTarget.Route -> target.targetStopIndex
-        }
-        val targetIndex = findTargetStopIndex(
-            stops = stops,
-            targetStationId = target.targetStationId,
-            targetStationName = target.targetStationName,
-            preferredIndex = preferredIndex
-        )
+        val preferredIndex =
+            when (target) {
+                is StalkerTarget.Vehicle -> target.targetStopIndex
+                is StalkerTarget.Route -> target.targetStopIndex
+            }
+        val targetIndex =
+            findTargetStopIndex(
+                stops = stops,
+                targetStationId = target.targetStationId,
+                targetStationName = target.targetStationName,
+                preferredIndex = preferredIndex,
+            )
 
         if (stops.isEmpty() || targetIndex == -1) {
             val targetLat = target.targetLat
             val targetLon = target.targetLon
-            val reachedByGps = isLive &&
-                live != null &&
-                isValidCoordinate(live.latitude, live.longitude) &&
-                isValidCoordinate(targetLat, targetLon) &&
-                EtaParser.distanceMeters(
-                    LatLng(live.latitude!!, live.longitude!!),
-                    LatLng(targetLat!!, targetLon!!)
-                ) <= ARRIVAL_RADIUS_METERS
+            val reachedByGps =
+                isLive &&
+                    live != null &&
+                    isValidCoordinate(live.latitude, live.longitude) &&
+                    isValidCoordinate(targetLat, targetLon) &&
+                    EtaParser.distanceMeters(
+                        LatLng(live.latitude!!, live.longitude!!),
+                        LatLng(targetLat!!, targetLon!!),
+                    ) <= ARRIVAL_RADIUS_METERS
             return if (live != null) {
                 StalkerTripEvaluation(
                     targetStopIndex = -1,
@@ -349,9 +361,11 @@ object StalkerEvaluator {
                     targetReached = reachedByGps,
                     isAuthoritativeArrival = false,
                     isLive = isLive,
-                    tripId = tripId
+                    tripId = tripId,
                 )
-            } else null
+            } else {
+                null
+            }
         }
 
         val targetStop = stops[targetIndex]
@@ -360,81 +374,94 @@ object StalkerEvaluator {
 
         val targetLat = targetStop.latitude ?: target.targetLat
         val targetLon = targetStop.longitude ?: target.targetLon
-        val distanceToTarget = if (live != null &&
-            isValidCoordinate(live.latitude, live.longitude) &&
-            isValidCoordinate(targetLat, targetLon)
-        ) {
-            EtaParser.distanceMeters(LatLng(live.latitude!!, live.longitude!!), LatLng(targetLat!!, targetLon!!))
-        } else {
-            Double.MAX_VALUE
-        }
+        val distanceToTarget =
+            if (live != null &&
+                isValidCoordinate(live.latitude, live.longitude) &&
+                isValidCoordinate(targetLat, targetLon)
+            ) {
+                EtaParser.distanceMeters(LatLng(live.latitude!!, live.longitude!!), LatLng(targetLat!!, targetLon!!))
+            } else {
+                Double.MAX_VALUE
+            }
 
-        val distanceToPrevStop = if (targetIndex > 0 &&
-            live != null &&
-            isValidCoordinate(live.latitude, live.longitude) &&
-            isValidCoordinate(stops[targetIndex - 1].latitude, stops[targetIndex - 1].longitude)
-        ) {
-            EtaParser.distanceMeters(
-                LatLng(live.latitude!!, live.longitude!!),
-                LatLng(stops[targetIndex - 1].latitude!!, stops[targetIndex - 1].longitude!!)
-            )
-        } else {
-            null
-        }
+        val distanceToPrevStop =
+            if (targetIndex > 0 &&
+                live != null &&
+                isValidCoordinate(live.latitude, live.longitude) &&
+                isValidCoordinate(stops[targetIndex - 1].latitude, stops[targetIndex - 1].longitude)
+            ) {
+                EtaParser.distanceMeters(
+                    LatLng(live.latitude!!, live.longitude!!),
+                    LatLng(stops[targetIndex - 1].latitude!!, stops[targetIndex - 1].longitude!!),
+                )
+            } else {
+                null
+            }
 
         val targetArrived = isStopMarkedArrived(targetStop)
-        val hasUnpassedGapBeforeTarget = currentStopIndex in 0 until targetIndex &&
-            (currentStopIndex + 1 until targetIndex).any { !isStopMarkedPassed(stops[it]) }
-        val isStaleArrival = targetArrived &&
-            isLive &&
-            distanceToTarget > STALE_ARRIVAL_DISTANCE_METERS &&
-            hasUnpassedGapBeforeTarget
+        val hasUnpassedGapBeforeTarget =
+            currentStopIndex in 0 until targetIndex &&
+                (currentStopIndex + 1 until targetIndex).any { !isStopMarkedPassed(stops[it]) }
+        val isStaleArrival =
+            targetArrived &&
+                isLive &&
+                distanceToTarget > STALE_ARRIVAL_DISTANCE_METERS &&
+                hasUnpassedGapBeforeTarget
         val validTargetArrived = targetArrived && !isStaleArrival
-        val passedTargetAuthoritative = (lastMarkedArrivedIndex > targetIndex && !isStaleArrival) ||
-            (targetStop.stopStatus == 2 && (lastMarkedArrivedIndex > targetIndex || currentStopIndex > targetIndex))
+        val passedTargetAuthoritative =
+            (lastMarkedArrivedIndex > targetIndex && !isStaleArrival) ||
+                (targetStop.stopStatus == 2 && (lastMarkedArrivedIndex > targetIndex || currentStopIndex > targetIndex))
 
-        val isLoopStartAtFirst = isLoopVehicleRoute(stops) &&
-            minStopIndex == 0 &&
-            targetIndex == stops.lastIndex &&
-            isNearStop(live?.latitude, live?.longitude, stops.first())
+        val isLoopStartAtFirst =
+            isLoopVehicleRoute(stops) &&
+                minStopIndex == 0 &&
+                targetIndex == stops.lastIndex &&
+                isNearStop(live?.latitude, live?.longitude, stops.first())
 
-        val reachedByStopProgression = isLive &&
-            currentStopIndex >= targetIndex &&
-            !isStaleArrival &&
-            !isLoopStartAtFirst
+        val reachedByStopProgression =
+            isLive &&
+                currentStopIndex >= targetIndex &&
+                !isStaleArrival &&
+                !isLoopStartAtFirst
 
         val isAuthoritativeArrival = validTargetArrived || passedTargetAuthoritative || reachedByStopProgression
 
-        val nextStopMatchesTarget = live?.nextStop?.let { ns ->
-            val nBase = normalizeStopBaseName(ns)
-            val tBase = normalizeStopBaseName(targetStop.stationName ?: target.targetStationName)
-            nBase.isNotEmpty() && tBase.isNotEmpty() && nBase == tBase
-        } ?: false
-        val stopDistNear = targetStop.stopStatusDistance != null &&
-            targetStop.stopStatusDistance <= ARRIVAL_PROXIMITY_KM
+        val nextStopMatchesTarget =
+            live?.nextStop?.let { ns ->
+                val nBase = normalizeStopBaseName(ns)
+                val tBase = normalizeStopBaseName(targetStop.stationName ?: target.targetStationName)
+                nBase.isNotEmpty() && tBase.isNotEmpty() && nBase == tBase
+            } ?: false
+        val stopDistNear =
+            targetStop.stopStatusDistance != null &&
+                targetStop.stopStatusDistance <= ARRIVAL_PROXIMITY_KM
         val isCloserToTargetThanPrev = distanceToPrevStop == null || distanceToTarget <= distanceToPrevStop
 
-        val nearTargetGps = isLive &&
-            distanceToTarget <= ARRIVAL_RADIUS_METERS &&
-            currentStopIndex >= (targetIndex - 1).coerceAtLeast(0) &&
-            (currentStopIndex >= targetIndex || isCloserToTargetThanPrev || nextStopMatchesTarget || stopDistNear)
+        val nearTargetGps =
+            isLive &&
+                distanceToTarget <= ARRIVAL_RADIUS_METERS &&
+                currentStopIndex >= (targetIndex - 1).coerceAtLeast(0) &&
+                (currentStopIndex >= targetIndex || isCloserToTargetThanPrev || nextStopMatchesTarget || stopDistNear)
 
         val targetReached = isAuthoritativeArrival || nearTargetGps
         val stopsRemaining = if (targetReached) 0 else (targetIndex - currentStopIndex).coerceAtLeast(0)
 
-        val etaMillis = if (targetReached) {
-            nowMillis
-        } else {
-            EtaParser.parseEtaToArrivalMillis(targetStop.etaStatus, nowMillis)
-                ?: estimateArrivalMillis(stops, currentStopIndex, targetIndex, live?.latitude, live?.longitude, nowMillis)
-        }
+        val etaMillis =
+            if (targetReached) {
+                nowMillis
+            } else {
+                EtaParser.parseEtaToArrivalMillis(targetStop.etaStatus, nowMillis)
+                    ?: estimateArrivalMillis(stops, currentStopIndex, targetIndex, live?.latitude, live?.longitude, nowMillis)
+            }
 
-        val etaMinutes = etaMillis?.let {
-            ((it - nowMillis) / 60_000L).toInt().coerceAtLeast(0)
-        }
-        val etaClockTime = etaMillis?.let {
-            SimpleDateFormat("hh:mm a", Locale.US).format(Date(it))
-        }
+        val etaMinutes =
+            etaMillis?.let {
+                ((it - nowMillis) / 60_000L).toInt().coerceAtLeast(0)
+            }
+        val etaClockTime =
+            etaMillis?.let {
+                SimpleDateFormat("hh:mm a", Locale.US).format(Date(it))
+            }
 
         val currentStopName = stops.getOrNull(currentStopIndex)?.stationName ?: live?.previousStop ?: live?.location
         val nextStopName = live?.nextStop ?: stops.getOrNull(currentStopIndex + 1)?.stationName
@@ -450,7 +477,7 @@ object StalkerEvaluator {
             targetReached = targetReached,
             isAuthoritativeArrival = isAuthoritativeArrival,
             isLive = isLive,
-            tripId = tripId
+            tripId = tripId,
         )
     }
 
@@ -460,7 +487,7 @@ object StalkerEvaluator {
         targetStopIndex: Int,
         busLat: Double?,
         busLon: Double?,
-        nowMillis: Long
+        nowMillis: Long,
     ): Long? {
         if (targetStopIndex <= currentStopIndex) return nowMillis
         var totalMillis = 0L
@@ -471,10 +498,11 @@ object StalkerEvaluator {
             val s = stops[i]
             if (isValidCoordinate(s.latitude, s.longitude)) {
                 if (prevLat != null && prevLon != null) {
-                    totalMillis += EtaParser.estimateDurationBetweenStopsMillis(
-                        LatLng(prevLat, prevLon),
-                        LatLng(s.latitude!!, s.longitude!!)
-                    )
+                    totalMillis +=
+                        EtaParser.estimateDurationBetweenStopsMillis(
+                            LatLng(prevLat, prevLon),
+                            LatLng(s.latitude!!, s.longitude!!),
+                        )
                 }
                 prevLat = s.latitude
                 prevLon = s.longitude
@@ -492,7 +520,7 @@ object StalkerEvaluator {
         }
         return EtaParser.distanceMeters(
             LatLng(first.latitude!!, first.longitude!!),
-            LatLng(last.latitude!!, last.longitude!!)
+            LatLng(last.latitude!!, last.longitude!!),
         ) <= TERMINAL_LOOP_THRESHOLD_METERS
     }
 
@@ -505,26 +533,36 @@ object StalkerEvaluator {
         }
         return EtaParser.distanceMeters(
             LatLng(first.centerLat!!, first.centerLong!!),
-            LatLng(last.centerLat!!, last.centerLong!!)
+            LatLng(last.centerLat!!, last.centerLong!!),
         ) <= TERMINAL_LOOP_THRESHOLD_METERS
     }
 
-    private fun isNearStop(lat: Double?, lon: Double?, stop: RouteStopItem): Boolean {
+    private fun isNearStop(
+        lat: Double?,
+        lon: Double?,
+        stop: RouteStopItem,
+    ): Boolean {
         if (!isValidCoordinate(lat, lon) || !isValidCoordinate(stop.latitude, stop.longitude)) return false
         return EtaParser.distanceMeters(
             LatLng(lat!!, lon!!),
-            LatLng(stop.latitude!!, stop.longitude!!)
+            LatLng(stop.latitude!!, stop.longitude!!),
         ) <= TERMINAL_LOOP_THRESHOLD_METERS
     }
 
-    private fun isNearRouteDetailStop(lat: Double?, lon: Double?, stop: RouteStopDetail): Boolean {
+    private fun isNearRouteDetailStop(
+        lat: Double?,
+        lon: Double?,
+        stop: RouteStopDetail,
+    ): Boolean {
         if (!isValidCoordinate(lat, lon) || !isValidCoordinate(stop.centerLat, stop.centerLong)) return false
         return EtaParser.distanceMeters(
             LatLng(lat!!, lon!!),
-            LatLng(stop.centerLat!!, stop.centerLong!!)
+            LatLng(stop.centerLat!!, stop.centerLong!!),
         ) <= TERMINAL_LOOP_THRESHOLD_METERS
     }
 
-    private fun isValidCoordinate(lat: Double?, lon: Double?): Boolean =
-        lat != null && lon != null && lat in MIN_LAT..MAX_LAT && lon in MIN_LON..MAX_LON
+    private fun isValidCoordinate(
+        lat: Double?,
+        lon: Double?,
+    ): Boolean = lat != null && lon != null && lat in MIN_LAT..MAX_LAT && lon in MIN_LON..MAX_LON
 }

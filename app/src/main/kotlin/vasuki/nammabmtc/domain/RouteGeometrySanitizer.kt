@@ -5,7 +5,6 @@ import vasuki.nammabmtc.data.util.EtaParser
 import kotlin.math.abs
 
 object RouteGeometrySanitizer {
-
     private const val MIN_LAT = 11.0
     private const val MAX_LAT = 15.5
     private const val MIN_LON = 75.0
@@ -23,12 +22,11 @@ object RouteGeometrySanitizer {
     private const val LAT_LON_PREFILTER_DEG = 0.002
     private const val MAX_SAMPLE_POINTS = 60
 
-    fun isValidPoint(point: LatLng): Boolean {
-        return point.latitude.isFinite() &&
+    fun isValidPoint(point: LatLng): Boolean =
+        point.latitude.isFinite() &&
             point.longitude.isFinite() &&
             point.latitude in MIN_LAT..MAX_LAT &&
             point.longitude in MIN_LON..MAX_LON
-    }
 
     fun sanitizeWaypoints(raw: List<LatLng>): List<LatLng> {
         val segments = sanitizeSegments(raw)
@@ -44,26 +42,26 @@ object RouteGeometrySanitizer {
 
     fun splitDiscontinuousSegments(
         points: List<LatLng>,
-        gapThresholdMeters: Double = SEGMENT_GAP_THRESHOLD_METERS
+        gapThresholdMeters: Double = SEGMENT_GAP_THRESHOLD_METERS,
     ): List<List<LatLng>> {
         val segments = mutableListOf<List<LatLng>>()
         var current = mutableListOf<LatLng>()
 
-        for (point in points) {
-            if (!isValidPoint(point)) continue
-            if (current.isEmpty()) {
-                current.add(point)
-                continue
-            }
-            val prev = current.last()
-            val distance = EtaParser.distanceMeters(prev, point)
-            if (distance > gapThresholdMeters) {
-                if (current.size >= 2) {
-                    segments.add(current)
+        for (point in points.filter(::isValidPoint)) {
+            val distance = current.lastOrNull()?.let { EtaParser.distanceMeters(it, point) }
+            when {
+                distance == null -> {
+                    current.add(point)
                 }
-                current = mutableListOf(point)
-            } else if (distance >= MIN_CONSECUTIVE_DISTANCE_METERS) {
-                current.add(point)
+
+                distance > gapThresholdMeters -> {
+                    if (current.size >= 2) segments.add(current)
+                    current = mutableListOf(point)
+                }
+
+                distance >= MIN_CONSECUTIVE_DISTANCE_METERS -> {
+                    current.add(point)
+                }
             }
         }
         if (current.size >= 2) {
@@ -76,17 +74,19 @@ object RouteGeometrySanitizer {
         if (segments.size <= 1) return segments
 
         val lengths = segments.map { pathLengthMeters(it) }
-        val rankedIndices = segments.indices.sortedWith(
-            compareByDescending<Int> { lengths[it] }
-                .thenByDescending { segments[it].size }
-        )
+        val rankedIndices =
+            segments.indices.sortedWith(
+                compareByDescending<Int> { lengths[it] }
+                    .thenByDescending { segments[it].size },
+            )
 
         val kept = mutableListOf<Int>()
         for (candidateIdx in rankedIndices) {
             val candidate = segments[candidateIdx]
-            val coveredByExisting = kept.any { keptIdx ->
-                coverageFraction(candidate, segments[keptIdx], OVERLAP_TOLERANCE_METERS) >= OVERLAP_RATIO_THRESHOLD
-            }
+            val coveredByExisting =
+                kept.any { keptIdx ->
+                    coverageFraction(candidate, segments[keptIdx], OVERLAP_TOLERANCE_METERS) >= OVERLAP_RATIO_THRESHOLD
+                }
             if (!coveredByExisting) {
                 kept.add(candidateIdx)
             }
@@ -96,7 +96,7 @@ object RouteGeometrySanitizer {
 
     fun hasDiscontinuity(
         points: List<LatLng>,
-        gapThresholdMeters: Double = SEGMENT_GAP_THRESHOLD_METERS
+        gapThresholdMeters: Double = SEGMENT_GAP_THRESHOLD_METERS,
     ): Boolean {
         for (i in 0 until points.size - 1) {
             if (EtaParser.distanceMeters(points[i], points[i + 1]) > gapThresholdMeters) {
@@ -106,7 +106,10 @@ object RouteGeometrySanitizer {
         return false
     }
 
-    fun hasGeometryAnomaly(points: List<LatLng>, stops: List<LatLng>): Boolean {
+    fun hasGeometryAnomaly(
+        points: List<LatLng>,
+        stops: List<LatLng>,
+    ): Boolean {
         if (points.size < 2) return true
         if (hasDiscontinuity(points, ANOMALY_GAP_THRESHOLD_METERS)) return true
         if (stops.size < 2) return false
@@ -134,7 +137,7 @@ object RouteGeometrySanitizer {
     fun isCleanerGeometry(
         candidate: List<LatLng>,
         current: List<LatLng>,
-        stops: List<LatLng>
+        stops: List<LatLng>,
     ): Boolean {
         val validCandidate = candidate.filter { isValidPoint(it) }
         if (validCandidate.size < 2) return false
@@ -149,9 +152,10 @@ object RouteGeometrySanitizer {
         if (stops.size >= 2) {
             val stopChainLength = pathLengthMeters(stops)
             if (candidateLength < stopChainLength * MIN_CLEANER_LENGTH_IMPROVEMENT) return false
-            val coveredStops = stops.count { stop ->
-                isPointNearPath(stop, validCandidate, STOP_COVERAGE_TOLERANCE_METERS)
-            }
+            val coveredStops =
+                stops.count { stop ->
+                    isPointNearPath(stop, validCandidate, STOP_COVERAGE_TOLERANCE_METERS)
+                }
             if (coveredStops.toDouble() / stops.size.toDouble() < MIN_STOP_COVERAGE_RATIO) return false
         }
 
@@ -160,7 +164,10 @@ object RouteGeometrySanitizer {
         return false
     }
 
-    private fun countLargeGaps(points: List<LatLng>, thresholdMeters: Double): Int {
+    private fun countLargeGaps(
+        points: List<LatLng>,
+        thresholdMeters: Double,
+    ): Int {
         var count = 0
         for (i in 0 until points.size - 1) {
             if (EtaParser.distanceMeters(points[i], points[i + 1]) > thresholdMeters) {
@@ -181,7 +188,7 @@ object RouteGeometrySanitizer {
     private fun coverageFraction(
         candidate: List<LatLng>,
         reference: List<LatLng>,
-        toleranceMeters: Double
+        toleranceMeters: Double,
     ): Double {
         if (candidate.isEmpty() || reference.isEmpty()) return 0.0
         val step = maxOf(1, candidate.size / MAX_SAMPLE_POINTS)
@@ -207,7 +214,7 @@ object RouteGeometrySanitizer {
     private fun isPointNearPath(
         target: LatLng,
         path: List<LatLng>,
-        toleranceMeters: Double
+        toleranceMeters: Double,
     ): Boolean {
         val prefilterDeg = maxOf(LAT_LON_PREFILTER_DEG, toleranceMeters / 100_000.0)
         for (pt in path) {

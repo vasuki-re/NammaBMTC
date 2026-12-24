@@ -38,25 +38,27 @@ import vasuki.nammabmtc.data.updater.AppUpdateInfo
 @Composable
 fun UpdateAvailableDialog(
     updateInfo: AppUpdateInfo,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
 ) {
     val context = LocalContext.current
     BasicAlertDialog(
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .padding(vertical = 24.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth(0.88f)
+                    .padding(vertical = 24.dp),
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp)
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
             ) {
                 Text(
                     text = "Update Available: ${updateInfo.versionName}",
@@ -64,7 +66,7 @@ fun UpdateAvailableDialog(
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 26.sp
+                    lineHeight = 26.sp,
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))
@@ -74,10 +76,11 @@ fun UpdateAvailableDialog(
                 val boldColor = MaterialTheme.colorScheme.onSurface
 
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 400.dp)
-                        .verticalScroll(scrollState)
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 400.dp)
+                            .verticalScroll(scrollState),
                 ) {
                     val lines = updateInfo.changelog.split("\n")
                     for (rawLine in lines) {
@@ -89,23 +92,24 @@ fun UpdateAvailableDialog(
 
                         if (line.startsWith("- ")) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.Top
+                                verticalAlignment = Alignment.Top,
                             ) {
                                 Text(
                                     text = "•",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary,
-                                    lineHeight = 22.sp
+                                    lineHeight = 22.sp,
                                 )
                                 Text(
                                     text = parseMarkdownText(line.substring(2), normalColor, boldColor),
                                     fontSize = 15.sp,
-                                    lineHeight = 22.sp
+                                    lineHeight = 22.sp,
                                 )
                             }
                         } else if (line.startsWith("[") && line.endsWith("]")) {
@@ -115,14 +119,14 @@ fun UpdateAvailableDialog(
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)
+                                modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
                             )
                         } else {
                             Text(
                                 text = parseMarkdownText(line, normalColor, boldColor),
                                 fontSize = 15.sp,
                                 lineHeight = 22.sp,
-                                modifier = Modifier.padding(vertical = 4.dp)
+                                modifier = Modifier.padding(vertical = 4.dp),
                             )
                         }
                     }
@@ -132,13 +136,13 @@ fun UpdateAvailableDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 ) {
                     ShadcnButton(
                         text = "Later",
                         onClick = onDismissRequest,
                         variant = ShadcnButtonVariant.GHOST,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     )
                     ShadcnButton(
                         text = "Download",
@@ -148,7 +152,7 @@ fun UpdateAvailableDialog(
                             onDismissRequest()
                         },
                         variant = ShadcnButtonVariant.DEFAULT,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -159,29 +163,26 @@ fun UpdateAvailableDialog(
 private fun parseMarkdownText(
     text: String,
     normalColor: Color,
-    boldColor: Color
-): AnnotatedString {
-    return buildAnnotatedString {
+    boldColor: Color,
+): AnnotatedString =
+    buildAnnotatedString {
         var currentIndex = 0
         while (currentIndex < text.length) {
             val startBold = text.indexOf("**", currentIndex)
-            if (startBold != -1) {
-                val endBold = text.indexOf("**", startBold + 2)
-                if (endBold != -1) {
-                    withStyle(SpanStyle(color = normalColor)) {
-                        append(text.substring(currentIndex, startBold))
-                    }
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = boldColor)) {
-                        append(text.substring(startBold + 2, endBold))
-                    }
-                    currentIndex = endBold + 2
-                    continue
+            val endBold = if (startBold != -1) text.indexOf("**", startBold + 2) else -1
+            if (startBold != -1 && endBold != -1) {
+                withStyle(SpanStyle(color = normalColor)) {
+                    append(text.substring(currentIndex, startBold))
                 }
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = boldColor)) {
+                    append(text.substring(startBold + 2, endBold))
+                }
+                currentIndex = endBold + 2
+            } else {
+                withStyle(SpanStyle(color = normalColor)) {
+                    append(text.substring(currentIndex))
+                }
+                currentIndex = text.length
             }
-            withStyle(SpanStyle(color = normalColor)) {
-                append(text.substring(currentIndex))
-            }
-            break
         }
     }
-}

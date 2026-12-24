@@ -7,7 +7,6 @@ import java.io.InterruptedIOException
 import kotlin.random.Random
 
 class BmtcRetryInterceptor : Interceptor {
-
     override fun intercept(chain: Interceptor.Chain): Response {
         val startedAt = System.currentTimeMillis()
         var attempt = 0
@@ -41,10 +40,15 @@ class BmtcRetryInterceptor : Interceptor {
 
     private fun isRetryableStatus(code: Int): Boolean = code in 500..599 || code == 429
 
-    private fun budgetRemaining(startedAt: Long, attempt: Int): Boolean =
-        System.currentTimeMillis() - startedAt + backoffMs(attempt) < RETRY_BUDGET_MS
+    private fun budgetRemaining(
+        startedAt: Long,
+        attempt: Int,
+    ): Boolean = System.currentTimeMillis() - startedAt + backoffMs(attempt) < RETRY_BUDGET_MS
 
-    private fun backoff(startedAt: Long, attempt: Int) {
+    private fun backoff(
+        startedAt: Long,
+        attempt: Int,
+    ) {
         val elapsed = System.currentTimeMillis() - startedAt
         val waitMs = minOf(backoffMs(attempt), maxOf(1L, RETRY_BUDGET_MS - elapsed))
         try {
