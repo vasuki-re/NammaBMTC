@@ -65,19 +65,31 @@ data class MapMarkerData(
     val isBus: Boolean = true
 )
 
+data class MapStopData(
+    val id: String,
+    val position: LatLng,
+    val name: String,
+    val v2StopId: String? = null,
+    val etaText: String? = null
+)
+
 private val busMarkerCache = HashMap<Int, Drawable>()
 private var cachedStopDrawable: Drawable? = null
+private var cachedSelectedStopDrawable: Drawable? = null
 
 @Composable
 fun BusMapView(
     modifier: Modifier = Modifier,
     busMarkers: List<MapMarkerData> = emptyList(),
     stopPositions: List<LatLng> = emptyList(),
+    stopMarkers: List<MapStopData> = emptyList(),
+    selectedStopId: String? = null,
     routeGeometry: List<LatLng> = emptyList(),
     focusPosition: LatLng? = null,
     trackingKey: Int? = null,
     recenterSignal: Int = 0,
-    onMarkerClick: (MapMarkerData) -> Unit = {}
+    onMarkerClick: (MapMarkerData) -> Unit = {},
+    onStopClick: ((MapStopData) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val surfaceColor = MaterialTheme.colorScheme.surface
@@ -210,17 +222,30 @@ fun BusMapView(
         )
     }
 
+    val effectiveStops = remember(stopMarkers, stopPositions) {
+        if (stopMarkers.isNotEmpty()) {
+            stopMarkers
+        } else {
+            stopPositions.mapIndexed { index, latLng ->
+                MapStopData(id = "stop_$index", position = latLng, name = "")
+            }
+        }
+    }
+    val effectiveStopPositions = remember(effectiveStops) {
+        effectiveStops.map { it.position }
+    }
+
     var lastFittedRouteKey by remember(mapView) { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(stopPositions, routeGeometry, focusPosition, trackingKey) {
+    LaunchedEffect(effectiveStopPositions, routeGeometry, focusPosition, trackingKey) {
         if (trackingKey != null) {
             lastFittedRouteKey = null
             return@LaunchedEffect
         }
-        val stopFitKey = if (stopPositions.size >= 2) {
-            31 * (31 * stopPositions.first().hashCode() + stopPositions.last().hashCode()) + stopPositions.size
+        val stopFitKey = if (effectiveStopPositions.size >= 2) {
+            31 * (31 * effectiveStopPositions.first().hashCode() + effectiveStopPositions.last().hashCode()) + effectiveStopPositions.size
         } else null
-        val fitPoints = if (routeGeometry.size >= 2) routeGeometry else stopPositions
+        val fitPoints = if (routeGeometry.size >= 2) routeGeometry else effectiveStopPositions
         val effectiveFitKey = stopFitKey ?: if (fitPoints.size >= 2) {
             31 * (31 * fitPoints.first().hashCode() + fitPoints.last().hashCode()) + fitPoints.size
         } else null
@@ -265,9 +290,9 @@ fun BusMapView(
                     loadingLineColor = android.graphics.Color.TRANSPARENT
                 }
                 val isFallbackGeometry = routeGeometry.size < 2
-                val geometry = if (!isFallbackGeometry) routeGeometry else stopPositions
+                val geometry = if (!isFallbackGeometry) routeGeometry else effectiveStopPositions
                 syncRoute(map, overlayState, geometry, isFallbackGeometry)
-                syncStops(map, overlayState, stopPositions, context)
+                syncStops(map, overlayState, effectiveStops, selectedStopId, context, onStopClick)
                 syncBuses(map, overlayState, busMarkers, trackingKey, context, onMarkerClick)
                 reorderOverlays(map, overlayState)
                 map.invalidate()
@@ -296,7 +321,9 @@ private class MapOverlayState {
     var polylinePoints: List<LatLng>? = null
     var polylineIsFallback: Boolean = false
     var stopMarkers: List<Marker> = emptyList()
-    var stopPoints: List<LatLng>? = null
+    var stopItems: List<MapStopData>? = null
+    var stopMarkersById: Map<String, Marker> = emptyMap()
+    var selectedStopId: String? = null
     val busOverlays = LinkedHashMap<String, BusOverlayState>()
     var trackingKey: Int? = null
     var hasCentered: Boolean = false
@@ -358,34 +385,72 @@ private fun syncRoute(
 private fun syncStops(
     map: MapView,
     state: MapOverlayState,
-    points: List<LatLng>,
-    context: Context
+    stops: List<MapStopData>,
+    selectedStopId: String?,
+    context: Context,
+    onStopClick: ((MapStopData) -> Unit)?
 ) {
-    val valid = points.filter { isInBengaluru(it) }
-    if (state.stopPoints == valid) return
+    val valid = stops.filter { isInBengaluru(it.position) }
+    val geometryUnchanged = state.stopItems?.let { existing ->
+        existing.size == valid.size && existing.indices.all { i ->
+            existing[i].id == valid[i].id && existing[i].position == valid[i].position
+        }
+    } == true
+
+    val stopDrawable = getCachedStopMarkerDrawable(context)
+    val selectedStopDrawable = getCachedSelectedStopMarkerDrawable(context)
+
+    if (geometryUnchanged) {
+        if (state.selectedStopId != selectedStopId) {
+            state.selectedStopId?.let { prevId ->
+                state.stopMarkersById[prevId]?.icon = stopDrawable
+            }
+            selectedStopId?.let { newId ->
+                state.stopMarkersById[newId]?.icon = selectedStopDrawable
+            }
+            state.selectedStopId = selectedStopId
+        }
+        state.stopItems = valid
+        if (onStopClick != null) {
+            valid.forEach { item ->
+                state.stopMarkersById[item.id]?.setOnMarkerClickListener { m, _ ->
+                    m.closeInfoWindow()
+                    InfoWindow.closeAllInfoWindowsOn(map)
+                    onStopClick(item)
+                    true
+                }
+            }
+        }
+        return
+    }
 
     state.stopMarkers.forEach { map.overlays.remove(it) }
     state.stopMarkers = emptyList()
-    state.stopPoints = valid
+    state.stopMarkersById = emptyMap()
+    state.stopItems = valid
+    state.selectedStopId = selectedStopId
 
     if (valid.isEmpty()) return
 
-    val stopDrawable = getCachedStopMarkerDrawable(context)
-    state.stopMarkers = valid.mapIndexed { index, latLng ->
+    val byId = LinkedHashMap<String, Marker>(valid.size)
+    state.stopMarkers = valid.map { item ->
         val marker = Marker(map).apply {
-            position = GeoPoint(latLng.latitude, latLng.longitude)
-            icon = stopDrawable
+            position = GeoPoint(item.position.latitude, item.position.longitude)
+            icon = if (item.id == selectedStopId) selectedStopDrawable else stopDrawable
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             infoWindow = null
             setOnMarkerClickListener { m, _ ->
                 m.closeInfoWindow()
                 InfoWindow.closeAllInfoWindowsOn(map)
+                onStopClick?.invoke(item)
                 true
             }
         }
+        byId[item.id] = marker
         map.overlays.add(marker)
         marker
     }
+    state.stopMarkersById = byId
 }
 
 private fun syncBuses(
@@ -557,7 +622,8 @@ private fun isInBengaluru(position: LatLng): Boolean =
 private fun getCachedStopMarkerDrawable(context: Context): Drawable {
     cachedStopDrawable?.let { return it }
     val density = context.resources.displayMetrics.density
-    val size = (12 * density).toInt()
+    val size = (28 * density).toInt()
+    val center = size / 2f
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
 
@@ -571,12 +637,43 @@ private fun getCachedStopMarkerDrawable(context: Context): Drawable {
         color = android.graphics.Color.rgb(37, 99, 235)
     }
 
-    val radius = (size / 2f) - (1.5f * density)
-    canvas.drawCircle(size / 2f, size / 2f, radius, fillPaint)
-    canvas.drawCircle(size / 2f, size / 2f, radius, strokePaint)
+    val radius = 4.5f * density
+    canvas.drawCircle(center, center, radius, fillPaint)
+    canvas.drawCircle(center, center, radius, strokePaint)
 
     val drawable = BitmapDrawable(context.resources, bitmap)
     cachedStopDrawable = drawable
+    return drawable
+}
+
+private fun getCachedSelectedStopMarkerDrawable(context: Context): Drawable {
+    cachedSelectedStopDrawable?.let { return it }
+    val density = context.resources.displayMetrics.density
+    val size = (32 * density).toInt()
+    val center = size / 2f
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+
+    val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = android.graphics.Color.argb(60, 37, 99, 235)
+    }
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = android.graphics.Color.WHITE
+    }
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3f * density
+        color = android.graphics.Color.rgb(37, 99, 235)
+    }
+
+    canvas.drawCircle(center, center, 13f * density, haloPaint)
+    canvas.drawCircle(center, center, 6.5f * density, fillPaint)
+    canvas.drawCircle(center, center, 6.5f * density, strokePaint)
+
+    val drawable = BitmapDrawable(context.resources, bitmap)
+    cachedSelectedStopDrawable = drawable
     return drawable
 }
 

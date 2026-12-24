@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import vasuki.nammabmtc.data.api.v2.CrtsLiveClient
+import vasuki.nammabmtc.data.api.v2.V2EtaPayload
 import vasuki.nammabmtc.data.api.v2.V2FareEntry
 import vasuki.nammabmtc.data.api.v2.V2Itinerary
 import vasuki.nammabmtc.data.api.v2.V2LiveBusPayload
@@ -36,6 +37,11 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+data class StopEtaResult(
+    val upcoming: List<V2EtaPayload>,
+    val hasPassedOnly: Boolean
+)
 
 class BmtcV2Repository(
     val catalogCache: V2CatalogCache,
@@ -169,6 +175,60 @@ class BmtcV2Repository(
             }.map { it.await() }
             results.flatten().distinctBy { it.vehicleNumber?.uppercase(Locale.ROOT) ?: "${it.latitude},${it.longitude}" }
         }
+
+    suspend fun fetchStopEtas(
+        stopId: String,
+        routeId: String,
+        alternateIds: List<String> = emptyList()
+    ): Result<StopEtaResult> {
+        val primary = crtsClient.fetchStopRouteEtasOnce(stopId, routeId)
+        val primaryList = primary.getOrNull().orEmpty()
+        val primaryUpcoming = primaryList.filter { (it.etaSeconds ?: -1) >= 0 }
+        val primaryHasPassed = primaryList.any { (it.etaSeconds ?: -1) < 0 }
+
+        if (primaryUpcoming.isNotEmpty() || alternateIds.isEmpty()) {
+            if (primary.isFailure) {
+                return Result.failure(primary.exceptionOrNull() ?: IOException("Failed to fetch stop ETA"))
+            }
+            return Result.success(
+                StopEtaResult(
+                    upcoming = sortAndDedupeEtas(primaryUpcoming),
+                    hasPassedOnly = primaryUpcoming.isEmpty() && primaryHasPassed
+                )
+            )
+        }
+
+        val altResults = coroutineScope {
+            alternateIds
+                .filter { it != routeId }
+                .distinct()
+                .map { altId -> async { crtsClient.fetchStopRouteEtasOnce(stopId, altId) } }
+                .map { it.await() }
+        }
+        val altLists = altResults.mapNotNull { it.getOrNull() }
+        val combinedRaw = primaryList + altLists.flatten()
+        val combinedUpcoming = combinedRaw.filter { (it.etaSeconds ?: -1) >= 0 }
+        val hasPassed = combinedRaw.any { (it.etaSeconds ?: -1) < 0 }
+
+        if (combinedUpcoming.isNotEmpty() || primary.isSuccess || altResults.any { it.isSuccess }) {
+            return Result.success(
+                StopEtaResult(
+                    upcoming = sortAndDedupeEtas(combinedUpcoming),
+                    hasPassedOnly = combinedUpcoming.isEmpty() && hasPassed
+                )
+            )
+        }
+
+        val failure = primary.exceptionOrNull()
+            ?: altResults.firstNotNullOfOrNull { it.exceptionOrNull() }
+            ?: IOException("Failed to fetch stop ETA")
+        return Result.failure(failure)
+    }
+
+    private fun sortAndDedupeEtas(items: List<V2EtaPayload>): List<V2EtaPayload> =
+        items
+            .sortedBy { it.etaSeconds ?: Int.MAX_VALUE }
+            .distinctBy { it.vehicleNumber?.uppercase(Locale.ROOT)?.takeIf { plate -> plate.isNotBlank() } ?: it }
 
     fun observeLiveBuses(
         routeId: String,

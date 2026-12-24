@@ -138,10 +138,9 @@ class CrtsLiveClient(
                     val inner = extractMessagePayload(packet) ?: continue
                     if (inner.optString("ref") == ref) {
                         val resObj = inner.optJSONObject("res")
-                        if (resObj != null) {
-                            items.clear()
-                            items.addAll(parser(resObj))
-                        }
+                            ?: return@withContext Result.failure(IOException("CRTS response missing payload"))
+                        items.clear()
+                        items.addAll(parser(resObj))
                         matched = true
                         break
                     }

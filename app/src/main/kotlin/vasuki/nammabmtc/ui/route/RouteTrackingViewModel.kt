@@ -18,6 +18,7 @@ import vasuki.nammabmtc.data.model.ActiveBusItem
 import vasuki.nammabmtc.data.model.RouteDetailsResponse
 import vasuki.nammabmtc.data.model.RouteDirectionData
 import vasuki.nammabmtc.data.model.RouteSearchItem
+import vasuki.nammabmtc.data.api.v2.V2EtaPayload
 import vasuki.nammabmtc.data.api.v2.V2RouteDetailsBundle
 import vasuki.nammabmtc.data.model.RouteStopDetail
 import vasuki.nammabmtc.data.repository.BmtcRepository
@@ -47,6 +48,12 @@ data class RouteTrackingUiState(
     val activeBuses: List<ActiveBusItem> = emptyList(),
     val stops: List<RouteStopDetail> = emptyList(),
     val selectedBus: ActiveBusItem? = null,
+    val selectedStop: RouteStopDetail? = null,
+    val selectedStopKey: String? = null,
+    val isLoadingStopEta: Boolean = false,
+    val stopEtaItems: List<V2EtaPayload> = emptyList(),
+    val stopEtaPassedOnly: Boolean = false,
+    val stopEtaError: String? = null,
     val focusPosition: LatLng? = null,
     val routeWaypoints: List<LatLng> = emptyList(),
     val recentSearches: List<RecentRouteItem> = emptyList(),
@@ -71,6 +78,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
     private var waypointJob: Job? = null
     private var liveSocketJob: Job? = null
     private var v1StalkerResolveJob: Job? = null
+    private var stopEtaJob: Job? = null
     private var activeV2Bundle: V2RouteDetailsBundle? = null
     private var cachedUpWaypoints: List<LatLng> = emptyList()
     private var cachedDownWaypoints: List<LatLng> = emptyList()
@@ -175,6 +183,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         liveSocketJob = null
         v1StalkerResolveJob?.cancel()
         v1StalkerResolveJob = null
+        stopEtaJob?.cancel()
+        stopEtaJob = null
         activeV2Bundle = null
         cachedUpWaypoints = emptyList()
         cachedDownWaypoints = emptyList()
@@ -304,12 +314,21 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         liveSocketJob = null
         v1StalkerResolveJob?.cancel()
         v1StalkerResolveJob = null
+        stopEtaJob?.cancel()
+        stopEtaJob = null
         activeV2Bundle = null
         cachedUpWaypoints = emptyList()
         cachedDownWaypoints = emptyList()
         _uiState.update {
             it.copy(
                 selectedRoute = route,
+                selectedBus = null,
+                selectedStop = null,
+                selectedStopKey = null,
+                isLoadingStopEta = false,
+                stopEtaItems = emptyList(),
+                stopEtaPassedOnly = false,
+                stopEtaError = null,
                 isLoading = true,
                 isRefreshing = false,
                 errorMessage = null,
@@ -525,6 +544,9 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                             }
                         }
                     }
+                    if (_uiState.value.selectedStopKey != null) {
+                        refreshSelectedStopEta()
+                    }
                     v2Repository.refreshLiveBuses(targetRouteId, serviceType, alternateIds)
                         .onSuccess { buses ->
                             applyLiveBusesUpdate(buses, System.currentTimeMillis(), null)
@@ -648,6 +670,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         } else if (isOffline) {
             if (direction == 0) cachedUpWaypoints else cachedDownWaypoints
         } else emptyList()
+        stopEtaJob?.cancel()
+        stopEtaJob = null
         _uiState.update {
             it.copy(
                 selectedDirection = direction,
@@ -655,7 +679,13 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 stops = stops,
                 routeWaypoints = if (v2Bundle != null || isOffline) v2Waypoints else emptyList(),
                 focusPosition = null,
-                selectedBus = null
+                selectedBus = null,
+                selectedStop = null,
+                selectedStopKey = null,
+                isLoadingStopEta = false,
+                stopEtaItems = emptyList(),
+                stopEtaPassedOnly = false,
+                stopEtaError = null
             )
         }
         if (v2Bundle != null) {
@@ -677,6 +707,10 @@ class RouteTrackingViewModel @JvmOverloads constructor(
 
     private fun applyV2Bundle(route: RouteSearchItem, bundle: V2RouteDetailsBundle, isInitialLoad: Boolean) {
         activeV2Bundle = bundle
+        if (isInitialLoad) {
+            stopEtaJob?.cancel()
+            stopEtaJob = null
+        }
         val direction = if (isInitialLoad) 0 else _uiState.value.selectedDirection
         val dirData = if (direction == 0) bundle.routeDetails.up else bundle.routeDetails.down
         val buses = dirData?.activeBuses.orEmpty().distinctBy { it.vehicleNumber ?: it.vehicleId }
@@ -695,6 +729,12 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 routeWaypoints = waypoints,
                 focusPosition = null,
                 selectedBus = null,
+                selectedStop = if (isInitialLoad) null else it.selectedStop,
+                selectedStopKey = if (isInitialLoad) null else it.selectedStopKey,
+                isLoadingStopEta = if (isInitialLoad) false else it.isLoadingStopEta,
+                stopEtaItems = if (isInitialLoad) emptyList() else it.stopEtaItems,
+                stopEtaPassedOnly = if (isInitialLoad) false else it.stopEtaPassedOnly,
+                stopEtaError = if (isInitialLoad) null else it.stopEtaError,
                 isOfflineSnapshot = false,
                 snapshotCapturedAtMillis = null,
                 lastCheckedAtMillis = System.currentTimeMillis(),
@@ -915,12 +955,20 @@ class RouteTrackingViewModel @JvmOverloads constructor(
     }
 
     fun selectBus(bus: ActiveBusItem) {
+        stopEtaJob?.cancel()
+        stopEtaJob = null
         val pos = if (bus.centerLat != null && bus.centerLong != null) {
             LatLng(bus.centerLat, bus.centerLong)
         } else null
         _uiState.update {
             it.copy(
                 selectedBus = bus,
+                selectedStop = null,
+                selectedStopKey = null,
+                isLoadingStopEta = false,
+                stopEtaItems = emptyList(),
+                stopEtaPassedOnly = false,
+                stopEtaError = null,
                 focusPosition = pos
             )
         }
@@ -928,6 +976,89 @@ class RouteTrackingViewModel @JvmOverloads constructor(
 
     fun clearSelectedBus() {
         _uiState.update { it.copy(selectedBus = null) }
+    }
+
+    fun selectStop(stop: RouteStopDetail, stopKey: String) {
+        stopEtaJob?.cancel()
+        stopEtaJob = null
+        val state = _uiState.value
+        val v2StopId = stop.v2StopId
+        val v2Bundle = activeV2Bundle
+        val v2Repo = v2Repository
+        val direction = state.selectedDirection
+        val targetRouteId = if (direction == 0) v2Bundle?.upRouteId else v2Bundle?.downRouteId
+        val alternateIds = if (direction == 0) v2Bundle?.upAlternateIds.orEmpty() else v2Bundle?.downAlternateIds.orEmpty()
+        val canFetchLive = !state.isOfflineSnapshot && v2StopId != null && targetRouteId != null && v2Repo != null
+
+        _uiState.update {
+            it.copy(
+                selectedBus = null,
+                selectedStop = stop,
+                selectedStopKey = stopKey,
+                isLoadingStopEta = canFetchLive,
+                stopEtaItems = emptyList(),
+                stopEtaPassedOnly = false,
+                stopEtaError = null
+            )
+        }
+
+        if (!canFetchLive || v2StopId == null || targetRouteId == null || v2Repo == null) return
+
+        stopEtaJob = viewModelScope.launch {
+            if (!isNetworkAvailable()) {
+                _uiState.update {
+                    if (it.selectedStopKey != stopKey) return@update it
+                    it.copy(
+                        isLoadingStopEta = false,
+                        stopEtaError = "You are offline · tap Retry"
+                    )
+                }
+                return@launch
+            }
+            v2Repo.fetchStopEtas(v2StopId, targetRouteId, alternateIds)
+                .onSuccess { result ->
+                    _uiState.update {
+                        if (it.selectedStopKey != stopKey) return@update it
+                        it.copy(
+                            isLoadingStopEta = false,
+                            stopEtaItems = result.upcoming,
+                            stopEtaPassedOnly = result.hasPassedOnly,
+                            stopEtaError = null
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        if (it.selectedStopKey != stopKey) return@update it
+                        it.copy(
+                            isLoadingStopEta = false,
+                            stopEtaError = error.apiMessageOr("Couldn't fetch stop ETA")
+                        )
+                    }
+                }
+        }
+    }
+
+    fun refreshSelectedStopEta() {
+        val state = _uiState.value
+        val stop = state.selectedStop ?: return
+        val key = state.selectedStopKey ?: return
+        selectStop(stop, key)
+    }
+
+    fun clearSelectedStop() {
+        stopEtaJob?.cancel()
+        stopEtaJob = null
+        _uiState.update {
+            it.copy(
+                selectedStop = null,
+                selectedStopKey = null,
+                isLoadingStopEta = false,
+                stopEtaItems = emptyList(),
+                stopEtaPassedOnly = false,
+                stopEtaError = null
+            )
+        }
     }
 
     fun loadCachedRoute(presetSnapshot: PresetSnapshot, cachedRoute: CachedRouteSnapshot) {
@@ -939,6 +1070,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         val downWps = RouteGeometrySanitizer.sanitizeWaypoints(
             cachedRoute.downWaypoints.map { wp -> wp.toLatLng() }
         )
+        stopEtaJob?.cancel()
+        stopEtaJob = null
         cachedUpWaypoints = upWps
         cachedDownWaypoints = downWps
         _uiState.update {
@@ -967,6 +1100,12 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 refreshError = null,
                 focusPosition = null,
                 selectedBus = null,
+                selectedStop = null,
+                selectedStopKey = null,
+                isLoadingStopEta = false,
+                stopEtaItems = emptyList(),
+                stopEtaPassedOnly = false,
+                stopEtaError = null,
                 errorMessage = null
             )
         }
@@ -983,6 +1122,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         liveSocketJob = null
         v1StalkerResolveJob?.cancel()
         v1StalkerResolveJob = null
+        stopEtaJob?.cancel()
+        stopEtaJob = null
         activeV2Bundle = null
         cachedUpWaypoints = emptyList()
         cachedDownWaypoints = emptyList()
@@ -993,6 +1134,12 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 activeBuses = emptyList(),
                 stops = emptyList(),
                 selectedBus = null,
+                selectedStop = null,
+                selectedStopKey = null,
+                isLoadingStopEta = false,
+                stopEtaItems = emptyList(),
+                stopEtaPassedOnly = false,
+                stopEtaError = null,
                 focusPosition = null,
                 errorMessage = null,
                 refreshError = null,

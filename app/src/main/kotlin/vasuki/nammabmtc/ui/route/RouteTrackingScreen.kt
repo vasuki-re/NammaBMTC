@@ -1,5 +1,8 @@
 package vasuki.nammabmtc.ui.route
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,18 +26,22 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
@@ -51,6 +58,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.delay
+import vasuki.nammabmtc.data.api.v2.V2EtaPayload
 import vasuki.nammabmtc.data.model.ActiveBusItem
 import vasuki.nammabmtc.data.stalker.StalkerState
 import vasuki.nammabmtc.data.stalker.StalkerStopOption
@@ -74,6 +84,7 @@ import vasuki.nammabmtc.ui.components.ShadcnRefreshIconButton
 import vasuki.nammabmtc.ui.components.ShadcnSegmentedControl
 import vasuki.nammabmtc.ui.map.BusMapView
 import vasuki.nammabmtc.ui.map.MapMarkerData
+import vasuki.nammabmtc.ui.map.MapStopData
 import vasuki.nammabmtc.ui.stalker.ActiveStalkerBanner
 import vasuki.nammabmtc.ui.stalker.StalkActionPill
 import vasuki.nammabmtc.ui.stalker.StalkerSetupSheet
@@ -414,13 +425,25 @@ fun RouteTrackingScreen(
                     }
                 }
 
-                val stopPositions = remember(state.stops) {
-                    state.stops.mapNotNull { stop ->
+                val stopEntries = remember(state.stops) {
+                    state.stops.mapIndexedNotNull { index, stop ->
                         val lat = stop.centerLat
                         val lon = stop.centerLong
                         if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
-                            LatLng(lat, lon)
+                            val key = stop.v2StopId ?: "${index}_${stop.stationName.orEmpty()}"
+                            key to stop
                         } else null
+                    }
+                }
+                val stopByKey = remember(stopEntries) { stopEntries.toMap() }
+                val stopMarkers = remember(stopEntries) {
+                    stopEntries.map { (key, stop) ->
+                        MapStopData(
+                            id = key,
+                            position = LatLng(stop.centerLat!!, stop.centerLong!!),
+                            name = stop.stationName.orEmpty(),
+                            v2StopId = stop.v2StopId
+                        )
                     }
                 }
 
@@ -433,7 +456,8 @@ fun RouteTrackingScreen(
                     BusMapView(
                         modifier = Modifier.fillMaxSize(),
                         busMarkers = busMarkers,
-                        stopPositions = stopPositions,
+                        stopMarkers = stopMarkers,
+                        selectedStopId = state.selectedStopKey,
                         routeGeometry = state.routeWaypoints,
                         focusPosition = state.focusPosition,
                         onMarkerClick = { marker ->
@@ -441,6 +465,12 @@ fun RouteTrackingScreen(
                                 it.vehicleId?.toString() == marker.id || it.vehicleNumber == marker.id
                             }
                             if (bus != null) viewModel.selectBus(bus)
+                        },
+                        onStopClick = { stopMarker ->
+                            val stop = stopByKey[stopMarker.id]
+                            if (stop != null) {
+                                viewModel.selectStop(stop, stopMarker.id)
+                            }
                         }
                     )
 
@@ -526,6 +556,33 @@ fun RouteTrackingScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
+                        }
+                    }
+
+                    val selectedStop = state.selectedStop
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = selectedStop != null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(16.dp)
+                    ) {
+                        if (selectedStop != null) {
+                            val canRefreshEta = !state.isOfflineSnapshot && selectedStop.v2StopId != null
+                            RouteStopEtaCard(
+                                stopName = selectedStop.stationName.orEmpty(),
+                                isLoading = state.isLoadingStopEta,
+                                etaItems = state.stopEtaItems,
+                                hasPassedOnly = state.stopEtaPassedOnly,
+                                errorMessage = state.stopEtaError,
+                                isLiveEtaAvailable = canRefreshEta,
+                                onRefresh = { viewModel.refreshSelectedStopEta() },
+                                onClose = { viewModel.clearSelectedStop() },
+                                onTrackVehicle = onTrackVehicle
+                            )
                         }
                     }
                 }
@@ -813,5 +870,229 @@ private fun RouteFreshnessLabel(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RouteStopEtaCard(
+    stopName: String,
+    isLoading: Boolean,
+    etaItems: List<V2EtaPayload>,
+    hasPassedOnly: Boolean,
+    errorMessage: String?,
+    isLiveEtaAvailable: Boolean,
+    onRefresh: () -> Unit,
+    onClose: () -> Unit,
+    onTrackVehicle: (String) -> Unit
+) {
+    ShadcnCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Place,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stopName.ifBlank { "Selected Stop" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isLiveEtaAvailable) {
+                        IconButton(
+                            onClick = onRefresh,
+                            enabled = !isLoading,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Refresh stop ETA",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close stop details",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            when {
+                !isLiveEtaAvailable -> {
+                    Text(
+                        text = "Live stop ETA unavailable on offline/fallback data",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                isLoading -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 32.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = "Fetching live ETA...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                errorMessage != null -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onRefresh) {
+                            Text(text = "Retry")
+                        }
+                    }
+                }
+
+                etaItems.isNotEmpty() -> {
+                    val displayed = etaItems.take(3)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        displayed.forEach { item ->
+                            val plate = item.vehicleNumber?.takeIf { it.isNotBlank() } ?: "BMTC Bus"
+                            val canTrack = !item.vehicleNumber.isNullOrBlank()
+                            val etaLabel = formatEtaSeconds(item.etaSeconds)
+                            val distLabel = formatDistanceMeters(item.distanceMeters)
+                            val haltedSuffix = if (item.isHalted == true) " · Halted" else ""
+                            val spokenDist = distLabel?.let { ", $it away" }.orEmpty()
+                            val spokenHalted = if (item.isHalted == true) ", halted" else ""
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .then(if (canTrack) Modifier.clickable { onTrackVehicle(plate) } else Modifier)
+                                    .clearAndSetSemantics {
+                                        contentDescription = "$plate $etaLabel$spokenDist$spokenHalted"
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DirectionsBus,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = plate,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = etaLabel,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        if (distLabel != null || haltedSuffix.isNotEmpty()) {
+                                            Text(
+                                                text = (distLabel.orEmpty()) + if (distLabel != null) haltedSuffix else haltedSuffix.removePrefix(" · "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                hasPassedOnly -> {
+                    Text(
+                        text = "Active buses have already passed this stop",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                else -> {
+                    Text(
+                        text = "No upcoming live buses for this stop",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatEtaSeconds(seconds: Int?): String {
+    if (seconds == null || seconds < 0) return "ETA unavailable"
+    return when {
+        seconds <= 30 -> "Arriving now"
+        seconds < 60 -> "< 1 min"
+        else -> {
+            val mins = ((seconds + 30) / 60).coerceAtLeast(1)
+            "In $mins min"
+        }
+    }
+}
+
+private fun formatDistanceMeters(meters: Int?): String? {
+    if (meters == null || meters <= 0) return null
+    return if (meters < 1000) {
+        "$meters m"
+    } else {
+        String.format(java.util.Locale.US, "%.1f km", meters / 1000.0)
     }
 }

@@ -1,6 +1,9 @@
 package vasuki.nammabmtc.ui.tracking
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,9 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SensorsOff
@@ -79,6 +84,7 @@ import vasuki.nammabmtc.ui.components.ShadcnRefreshIconButton
 import vasuki.nammabmtc.ui.components.ShadcnSegmentedControl
 import vasuki.nammabmtc.ui.map.BusMapView
 import vasuki.nammabmtc.ui.map.MapMarkerData
+import vasuki.nammabmtc.ui.map.MapStopData
 import vasuki.nammabmtc.ui.stalker.ActiveStalkerBanner
 import vasuki.nammabmtc.ui.stalker.StalkActionPill
 import vasuki.nammabmtc.ui.stalker.StalkerSetupSheet
@@ -564,7 +570,21 @@ fun VehicleTrackingScreen(
                 )
             }
 
+            val currentStopIndex = remember(
+                state.routeStops,
+                live?.latitude,
+                live?.longitude,
+                live?.nextStop,
+                live?.previousStop
+            ) {
+                StalkerEvaluator.resolveVehicleStopIndex(state.routeStops, live)
+            }
+
             if (viewMode == 1) {
+                var selectedStopKey by remember(state.selectedVehicle?.vehicleId, live?.vehicleId) {
+                    mutableStateOf<String?>(null)
+                }
+
                 val markers = remember(busPos, live?.heading, live?.vehicleNumber, live?.routeNo, live?.nextStop, live?.vehicleId) {
                     if (busPos != null && live != null) {
                         listOf(
@@ -582,16 +602,30 @@ fun VehicleTrackingScreen(
                     }
                 }
 
-                val stopPositions = remember(state.routeStops) {
-                    state.routeStops.mapNotNull { stop ->
+                val stopEntries = remember(state.routeStops) {
+                    state.routeStops.mapIndexedNotNull { index, stop ->
                         val lat = stop.latitude
                         val lon = stop.longitude
                         if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
-                            LatLng(lat, lon)
+                            val key = "${index}_${stop.stationName.orEmpty()}"
+                            Triple(key, index, stop)
                         } else {
                             null
                         }
                     }
+                }
+                val stopMarkers = remember(stopEntries) {
+                    stopEntries.map { (key, _, stop) ->
+                        MapStopData(
+                            id = key,
+                            position = LatLng(stop.latitude!!, stop.longitude!!),
+                            name = stop.stationName.orEmpty(),
+                            etaText = stop.etaStatus?.takeIf { it.isNotBlank() && it != "N/A" }
+                        )
+                    }
+                }
+                val selectedEntry = remember(selectedStopKey, stopEntries) {
+                    stopEntries.firstOrNull { it.first == selectedStopKey }
                 }
 
                 Box(
@@ -603,26 +637,131 @@ fun VehicleTrackingScreen(
                     BusMapView(
                         modifier = Modifier.fillMaxSize(),
                         busMarkers = markers,
-                        stopPositions = stopPositions,
+                        stopMarkers = stopMarkers,
+                        selectedStopId = selectedStopKey,
                         routeGeometry = state.routeWaypoints,
                         focusPosition = state.focusPosition ?: busPos,
                         trackingKey = state.selectedVehicle?.vehicleId ?: live?.vehicleId,
-                        recenterSignal = recenterSignal
+                        recenterSignal = recenterSignal,
+                        onStopClick = { stopMarker ->
+                            selectedStopKey = stopMarker.id
+                        }
                     )
 
-                    if (busPos != null) {
-                        FloatingActionButton(
-                            onClick = { recenterSignal++ },
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .navigationBarsPadding()
-                                .padding(16.dp)
-                                .size(56.dp)
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (busPos != null) {
+                            FloatingActionButton(
+                                onClick = { recenterSignal++ },
+                                modifier = Modifier
+                                    .align(Alignment.End)
+                                    .size(56.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MyLocation,
+                                    contentDescription = "Recenter on bus"
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = selectedEntry != null,
+                            enter = fadeIn(),
+                            exit = fadeOut()
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.MyLocation,
-                                contentDescription = "Recenter on bus"
-                            )
+                            if (selectedEntry != null) {
+                                val (_, stopIdx, stop) = selectedEntry
+                                val isCurrent = currentStopIndex != -1 && stopIdx == currentStopIndex
+                                val isPassed = currentStopIndex != -1 && stopIdx < currentStopIndex
+                                val statusLabel = when {
+                                    isCurrent -> "CURRENT"
+                                    isPassed -> "PASSED"
+                                    else -> "UPCOMING"
+                                }
+                                val etaText = stop.etaStatus?.takeIf { it.isNotBlank() && it != "N/A" }
+                                val arrivalText = stop.actualArrivalTime?.takeIf { it.isNotBlank() && it != "N/A" }
+
+                                ShadcnCard(modifier = Modifier.fillMaxWidth()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Place,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = stop.stationName.orEmpty().ifBlank { "Selected Stop" },
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { selectedStopKey = null },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Close stop details",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            ShadcnBadge(
+                                                text = statusLabel,
+                                                backgroundColor = if (isCurrent) {
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceVariant
+                                                },
+                                                contentColor = if (isCurrent) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+                                            val subtitle = when {
+                                                etaText != null -> "ETA: $etaText"
+                                                arrivalText != null -> "Arrived: $arrivalText"
+                                                else -> "ETA unavailable"
+                                            }
+                                            Text(
+                                                text = subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (isCurrent) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -654,15 +793,6 @@ fun VehicleTrackingScreen(
                         }
                     }
                 } else {
-                    val currentStopIndex = remember(
-                        state.routeStops,
-                        live?.latitude,
-                        live?.longitude,
-                        live?.nextStop,
-                        live?.previousStop
-                    ) {
-                        StalkerEvaluator.resolveVehicleStopIndex(state.routeStops, live)
-                    }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
