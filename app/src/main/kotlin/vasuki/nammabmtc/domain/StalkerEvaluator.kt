@@ -274,9 +274,12 @@ object StalkerEvaluator {
             candidates.firstOrNull { it.second == preferredVehicleId }?.let { return it.first }
         }
 
+        val now = System.currentTimeMillis()
         return candidates.maxWithOrNull(
             compareBy<Triple<ActiveBusItem, Int, Int>> {
-                if (it.first.lastReceivedDateTimeFlag == 0) 1 else 0
+                val ts = EtaParser.parseRefreshTimestampMillis(it.first.lastRefreshOn)
+                val fresh = ts != null && (now - ts) in -LIVE_FEED_FUTURE_SKEW_MS..LIVE_FEED_MAX_AGE_MS
+                if (fresh) 1 else 0
             }.thenBy { it.third }
         )?.first
     }

@@ -17,7 +17,9 @@ data class RouteSearchItem(
     @SerializedName("routeno")
     val routeNo: String? = null,
     @SerializedName("routeparentid")
-    val routeParentId: Int? = null
+    val routeParentId: Int? = null,
+    val v2RouteId: String? = null,
+    val v2ReverseRouteId: String? = null
 )
 
 data class RouteDetailsResponse(
@@ -56,7 +58,8 @@ data class RouteStopDetail(
     @SerializedName("centerlat")
     val centerLat: Double? = null,
     @SerializedName("centerlong")
-    val centerLong: Double? = null
+    val centerLong: Double? = null,
+    val v2StopId: String? = null
 )
 
 data class ActiveBusItem(

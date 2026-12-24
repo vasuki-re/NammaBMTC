@@ -75,7 +75,7 @@ data class StalkerStopOption(
             return stops.mapIndexed { index, stop ->
                 StalkerStopOption(
                     index = index,
-                    stationId = stop.stationId,
+                    stationId = if (stop.v2StopId != null) null else stop.stationId,
                     stationName = stop.stationName.orEmpty().ifBlank { "Stop ${index + 1}" },
                     latitude = stop.centerLat,
                     longitude = stop.centerLong,

@@ -25,7 +25,8 @@ data class StopSearchItem(
     @SerializedName("routetypeid")
     val routeTypeId: String? = null,
     @SerializedName("routeno")
-    val routeNo: String? = null
+    val routeNo: String? = null,
+    val v2StopId: String? = null
 )
 
 data class TripPlannerResponse(
@@ -84,5 +85,10 @@ data class RouteLegItem(
     @SerializedName("tripId")
     val tripId: Int? = null,
     @SerializedName("vehicleId")
-    val vehicleId: Int? = null
+    val vehicleId: Int? = null,
+    val v2RouteId: String? = null,
+    val frequencyMinutes: Int? = null,
+    val v2TotalFare: Double? = null,
+    val v2LegFare: Double? = null,
+    val isV2FareIncomplete: Boolean = false
 )

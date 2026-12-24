@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.delay
 import vasuki.nammabmtc.data.model.ActiveBusItem
@@ -99,6 +100,10 @@ fun RouteTrackingScreen(
     val viewMode = state.viewMode
     var showStalkerSheet by remember { mutableStateOf(false) }
     var preselectedStopIndex by remember { mutableStateOf<Int?>(null) }
+    LifecycleResumeEffect(Unit) {
+        viewModel.setScreenActive(true)
+        onPauseOrDispose { viewModel.setScreenActive(false) }
+    }
     BackHandler(enabled = state.selectedBus != null) {
         viewModel.clearSelectedBus()
     }
@@ -350,6 +355,7 @@ fun RouteTrackingScreen(
                                         isOfflineSnapshot = state.isOfflineSnapshot,
                                         lastCheckedAtMillis = state.lastCheckedAtMillis,
                                         refreshError = state.refreshError,
+                                        dataSourceLabel = state.dataSourceLabel,
                                         onRetry = viewModel::refreshRoute
                                     )
                                 }
@@ -726,11 +732,12 @@ fun RouteTrackingScreen(
                         initialSelectedIndex = preselectedStopIndex,
                         onStartStalking = { targetStop, alertEveryStop ->
                             showStalkerSheet = false
+                            val firstStop = state.stops.firstOrNull()
                             onStartRouteStalker(
                                 routeNo,
                                 parentId,
                                 state.selectedDirection,
-                                state.stops.firstOrNull()?.routeId,
+                                if (firstStop?.v2StopId != null) null else firstStop?.routeId,
                                 targetStop,
                                 alertEveryStop
                             )
@@ -748,6 +755,7 @@ private fun RouteFreshnessLabel(
     isOfflineSnapshot: Boolean,
     lastCheckedAtMillis: Long?,
     refreshError: String?,
+    dataSourceLabel: String? = null,
     onRetry: () -> Unit
 ) {
     if (!isOfflineSnapshot && lastCheckedAtMillis == null && refreshError == null) return
@@ -760,12 +768,17 @@ private fun RouteFreshnessLabel(
     }
 
     val age = lastCheckedAtMillis?.let { (now - it).coerceAtLeast(0L) }
-    val statusText = when {
+    val baseStatusText = when {
         isOfflineSnapshot -> "Saved snapshot (Live API offline)"
         age == null -> null
         age < 10_000L -> "Updated just now"
         age < 60_000L -> "Updated ${age / 1_000}s ago"
         else -> "Updated ${age / 60_000}m ago"
+    }
+    val statusText = if (!isOfflineSnapshot && baseStatusText != null && !dataSourceLabel.isNullOrBlank()) {
+        "$baseStatusText · $dataSourceLabel"
+    } else {
+        baseStatusText
     }
 
     Column(

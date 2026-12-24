@@ -38,9 +38,12 @@ import vasuki.nammabmtc.data.model.RouteStopItem
 import vasuki.nammabmtc.data.model.VehicleItem
 import vasuki.nammabmtc.data.model.VehicleTripDetailsResponse
 import vasuki.nammabmtc.data.repository.BmtcRepository
+import vasuki.nammabmtc.data.repository.BmtcV2Repository
 import vasuki.nammabmtc.data.repository.RecentSearchesRepository
 import vasuki.nammabmtc.data.repository.PresetsRepository
 import vasuki.nammabmtc.data.stalker.StalkerManager
+import vasuki.nammabmtc.data.util.EtaParser
+import vasuki.nammabmtc.domain.StalkerEvaluator
 import java.util.concurrent.TimeoutException
 import kotlin.random.Random
 
@@ -75,7 +78,8 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
     private val repository: BmtcRepository = vasuki.nammabmtc.AppContainer.get(application).bmtcRepository,
     private val snapshotStore: PresetSnapshotStore = vasuki.nammabmtc.AppContainer.get(application).snapshotStore,
     private val presetsRepository: PresetsRepository = vasuki.nammabmtc.AppContainer.get(application).presetsRepository,
-    private val stalkerManager: StalkerManager? = vasuki.nammabmtc.AppContainer.get(application).stalkerManager
+    private val stalkerManager: StalkerManager? = vasuki.nammabmtc.AppContainer.get(application).stalkerManager,
+    private val v2Repository: BmtcV2Repository? = vasuki.nammabmtc.AppContainer.get(application).bmtcV2Repository
 ) : AndroidViewModel(application) {
 
     private val recentRepo = RecentSearchesRepository(application)
@@ -427,7 +431,8 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
 
             result
                 .onSuccess { response ->
-                    val live = response.liveLocation?.firstOrNull()
+                    val rawLive = response.liveLocation?.firstOrNull()
+                    val live = enrichLiveWithV2Gps(rawLive)
                     val stops = response.routeDetails.orEmpty()
                     val lat = live?.latitude
                     val lon = live?.longitude
@@ -454,7 +459,7 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                     lastFeedKey = feedKey
                     lastMovementKey = movementKey
 
-                    trackerOffline = live?.lastReceivedDateTimeFlag == 1
+                    trackerOffline = !StalkerEvaluator.isLiveFeed(live, now)
                     hasLive = live != null
                     if (live == null) {
                         val regNo = _uiState.value.selectedVehicle?.vehicleRegNo.orEmpty()
@@ -481,7 +486,19 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
                             }
                         )
                     }
-                    stalkerManager?.publishForegroundVehicleTrip(vehicleId, response)
+                    val responseForStalker = if (live != null && live !== rawLive) {
+                        val existing = response.liveLocation.orEmpty()
+                        response.copy(
+                            liveLocation = if (existing.isNotEmpty()) {
+                                listOf(live) + existing.drop(1)
+                            } else {
+                                listOf(live)
+                            }
+                        )
+                    } else {
+                        response
+                    }
+                    stalkerManager?.publishForegroundVehicleTrip(vehicleId, responseForStalker)
                     errorStreak = 0
 
                     val routeId = stops.firstOrNull()?.routeId
@@ -657,6 +674,38 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
         }
     }
 
+    private suspend fun enrichLiveWithV2Gps(live: LiveLocationItem?): LiveLocationItem? {
+        if (live == null || v2Repository == null) return live
+        val regNo = live.vehicleNumber ?: _uiState.value.selectedVehicle?.vehicleRegNo ?: return live
+        val v2 = withTimeoutOrNull(V2_GPS_ENRICH_TIMEOUT_MS) {
+            v2Repository.getVehicleLocation(regNo).getOrNull()
+        } ?: return live
+        val pt = v2.lastPoint ?: return live
+        val v2Lat = pt.latitude
+        val v2Lon = pt.longitude
+        val v2Ts = pt.timestampMillis
+        if (v2Lat == null || v2Lon == null || v2Ts == null) return live
+        if (v2Lat !in 11.0..15.5 || v2Lon !in 75.0..80.0) return live
+        val now = System.currentTimeMillis()
+        if ((now - v2Ts) !in -V2_GPS_MAX_FUTURE_SKEW_MS..V2_GPS_MAX_AGE_MS) return live
+        val v1Ts = EtaParser.parseRefreshTimestampMillis(live.lastRefreshOn) ?: 0L
+        if (v2Ts <= v1Ts) return live
+        val v1Lat = live.latitude
+        val v1Lon = live.longitude
+        val jumpedFar = v1Lat != null && v1Lon != null &&
+            v1Lat in 11.0..15.5 && v1Lon in 75.0..80.0 &&
+            EtaParser.distanceMeters(LatLng(v1Lat, v1Lon), LatLng(v2Lat, v2Lon)) > V2_STOP_STALE_DISTANCE_METERS
+        val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        return live.copy(
+            latitude = v2Lat,
+            longitude = v2Lon,
+            heading = v2.bearing ?: live.heading,
+            lastRefreshOn = formatter.format(Date(v2Ts)),
+            nextStop = if (jumpedFar) null else live.nextStop,
+            previousStop = if (jumpedFar) null else live.previousStop
+        )
+    }
+
     fun retryLive() {
         refreshNow()
     }
@@ -679,6 +728,10 @@ class VehicleTrackingViewModel @JvmOverloads constructor(
         const val OFFLINE_POLL_INTERVAL_MS = 60_000L
         const val MIN_POLL_GAP_MS = 2_000L
         const val REQUEST_TIMEOUT_MS = 10_000L
+        const val V2_GPS_ENRICH_TIMEOUT_MS = 2_500L
+        const val V2_GPS_MAX_AGE_MS = 5 * 60_000L
+        const val V2_GPS_MAX_FUTURE_SKEW_MS = 2 * 60_000L
+        const val V2_STOP_STALE_DISTANCE_METERS = 200.0
         const val ERROR_BACKOFF_FIRST_MS = 15_000L
         const val ERROR_BACKOFF_SECOND_MS = 30_000L
         const val ERROR_BACKOFF_MAX_MS = 60_000L

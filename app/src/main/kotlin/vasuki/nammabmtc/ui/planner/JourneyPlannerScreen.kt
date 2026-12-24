@@ -40,6 +40,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,11 +57,13 @@ import vasuki.nammabmtc.ui.components.ShadcnCard
 import vasuki.nammabmtc.ui.components.ShadcnEmptyState
 import vasuki.nammabmtc.ui.components.ShadcnInput
 import vasuki.nammabmtc.ui.components.ShadcnLoading
+import java.util.Locale
 
 @Composable
 fun JourneyPlannerScreen(
     viewModel: JourneyPlannerViewModel,
     onTrackBus: (String) -> Unit,
+    onOpenRoute: (routeNo: String, v2RouteId: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -277,7 +281,7 @@ fun JourneyPlannerScreen(
                     fontWeight = FontWeight.Bold
                 )
                 ShadcnBadge(
-                    text = "Live Active"
+                    text = state.dataSourceLabel ?: "Live Active"
                 )
             }
 
@@ -287,10 +291,13 @@ fun JourneyPlannerScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val showV2Fares = state.dataSourceLabel != "Fallback · v1"
                 items(state.routes) { legs ->
                     JourneyOptionCard(
                         legs = legs,
-                        onTrackBus = onTrackBus
+                        showV2Fares = showV2Fares,
+                        onTrackBus = onTrackBus,
+                        onOpenRoute = onOpenRoute
                     )
                 }
             }
@@ -340,24 +347,41 @@ private fun InlineSuggestionsCard(
 @Composable
 private fun JourneyOptionCard(
     legs: List<RouteLegItem>,
-    onTrackBus: (String) -> Unit
+    showV2Fares: Boolean,
+    onTrackBus: (String) -> Unit,
+    onOpenRoute: (routeNo: String, v2RouteId: String) -> Unit
 ) {
     val firstLeg = legs.firstOrNull()
     val totalDuration = firstLeg?.totalDuration ?: firstLeg?.duration ?: "N/A"
+    val isFareIncomplete = firstLeg?.isV2FareIncomplete == true
+    val totalFare = if (showV2Fares) firstLeg?.v2TotalFare?.takeIf { it > 0.0 } else null
     val isDirect = legs.size == 1
 
     ShadcnCard(modifier = Modifier.fillMaxWidth()) {
         Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Approx. Journey Time - $totalDuration",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                if (totalFare != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    ShadcnBadge(
+                        text = formatInrFare(totalFare, isFareIncomplete),
+                        modifier = Modifier.semantics {
+                            contentDescription = formatFareDescription(totalFare, isFareIncomplete)
+                        }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -366,7 +390,8 @@ private fun JourneyOptionCard(
 
             legs.forEachIndexed { index, leg ->
                 val trackTarget = leg.busNo ?: leg.vehicleId?.toString()
-                val isClickable = !trackTarget.isNullOrEmpty()
+                val v2RouteId = leg.v2RouteId
+                val isClickable = !trackTarget.isNullOrEmpty() || !v2RouteId.isNullOrEmpty()
 
                 Box(
                     modifier = Modifier
@@ -375,7 +400,13 @@ private fun JourneyOptionCard(
                         .then(
                             if (isClickable) {
                                 Modifier
-                                    .clickable { onTrackBus(trackTarget!!) }
+                                    .clickable {
+                                        if (!trackTarget.isNullOrEmpty()) {
+                                            onTrackBus(trackTarget)
+                                        } else if (!v2RouteId.isNullOrEmpty()) {
+                                            onOpenRoute(leg.routeNo.orEmpty(), v2RouteId)
+                                        }
+                                    }
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
                                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
                                     .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -436,6 +467,45 @@ private fun JourneyOptionCard(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                val legFare = if (showV2Fares && !isDirect) {
+                                    leg.v2LegFare?.takeIf { it > 0.0 && it != totalFare }
+                                } else {
+                                    null
+                                }
+                                val hasFrequency = leg.frequencyMinutes != null && leg.frequencyMinutes > 0
+                                if (hasFrequency || legFare != null) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (hasFrequency) {
+                                            Text(
+                                                text = "Every ${leg.frequencyMinutes} min",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        if (hasFrequency && legFare != null) {
+                                            Text(
+                                                text = "·",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (legFare != null) {
+                                            Text(
+                                                text = formatInrFare(legFare),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.semantics {
+                                                    contentDescription = "Leg fare ${formatRupeeValue(legFare)} rupees"
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             if (!leg.etaFromStation.isNullOrEmpty()) {
@@ -477,5 +547,26 @@ private fun JourneyOptionCard(
                 }
             }
         }
+    }
+}
+
+private fun formatRupeeValue(amount: Double): String =
+    if (amount % 1.0 == 0.0) {
+        amount.toInt().toString()
+    } else {
+        String.format(Locale.US, "%.1f", amount)
+    }
+
+private fun formatInrFare(amount: Double, incomplete: Boolean = false): String {
+    val value = formatRupeeValue(amount)
+    return if (incomplete) "₹$value+" else "₹$value"
+}
+
+private fun formatFareDescription(amount: Double, incomplete: Boolean): String {
+    val value = formatRupeeValue(amount)
+    return if (incomplete) {
+        "Estimated fare from $value rupees, partial"
+    } else {
+        "Estimated fare $value rupees"
     }
 }

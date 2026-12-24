@@ -709,11 +709,12 @@ fun VehicleTrackingScreen(
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.width(36.dp)
+                                modifier = Modifier.width(32.dp)
                             ) {
                                 if (isCurrent) {
                                     Box(
                                         modifier = Modifier
+                                            .size(26.dp)
                                             .clip(CircleShape)
                                             .background(MaterialTheme.colorScheme.primary),
                                         contentAlignment = Alignment.Center

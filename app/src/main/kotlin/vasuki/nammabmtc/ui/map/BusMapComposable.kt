@@ -210,10 +210,21 @@ fun BusMapView(
         )
     }
 
+    var lastFittedRouteKey by remember(mapView) { mutableStateOf<Int?>(null) }
+
     LaunchedEffect(stopPositions, routeGeometry, focusPosition, trackingKey) {
-        if (trackingKey != null) return@LaunchedEffect
+        if (trackingKey != null) {
+            lastFittedRouteKey = null
+            return@LaunchedEffect
+        }
+        val stopFitKey = if (stopPositions.size >= 2) {
+            31 * (31 * stopPositions.first().hashCode() + stopPositions.last().hashCode()) + stopPositions.size
+        } else null
         val fitPoints = if (routeGeometry.size >= 2) routeGeometry else stopPositions
-        if (fitPoints.size >= 2 && focusPosition == null) {
+        val effectiveFitKey = stopFitKey ?: if (fitPoints.size >= 2) {
+            31 * (31 * fitPoints.first().hashCode() + fitPoints.last().hashCode()) + fitPoints.size
+        } else null
+        if (fitPoints.size >= 2 && focusPosition == null && effectiveFitKey != null && lastFittedRouteKey != effectiveFitKey) {
             val valid = fitPoints.filter { isInBengaluru(it) }
             if (valid.size >= 2) {
                 var minLat = Double.MAX_VALUE
@@ -233,6 +244,7 @@ fun BusMapView(
                         minLat - 0.015,
                         minLon - 0.015
                     )
+                    lastFittedRouteKey = effectiveFitKey
                     mapView.zoomToBoundingBox(bbox, true, 70)
                 }
             }

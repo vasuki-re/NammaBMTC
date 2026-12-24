@@ -22,9 +22,12 @@ data class CachedVehicleSnapshot(
 
 data class CachedRouteSnapshot(
     val routeNo: String,
-    val routeParentId: Int,
+    val routeParentId: Int? = null,
     val routeDetails: RouteDetailsResponse,
-    val waypoints: List<CachedLatLng> = emptyList()
+    val waypoints: List<CachedLatLng> = emptyList(),
+    val downWaypoints: List<CachedLatLng> = emptyList(),
+    val v2RouteId: String? = null,
+    val v2ReverseRouteId: String? = null
 )
 
 data class PresetSnapshot(

@@ -34,6 +34,7 @@ import vasuki.nammabmtc.data.model.RouteDetailsResponse
 import vasuki.nammabmtc.data.model.RouteDirectionData
 import vasuki.nammabmtc.data.model.RouteStopDetail
 import vasuki.nammabmtc.data.repository.BmtcRepository
+import vasuki.nammabmtc.data.repository.BmtcV2Repository
 import vasuki.nammabmtc.data.repository.PresetsRepository
 import java.io.IOException
 import java.util.Calendar
@@ -81,7 +82,8 @@ class PresetSyncManager(
     context: Context,
     val snapshotStore: PresetSnapshotStore = PresetSnapshotStore(context),
     val presetsRepository: PresetsRepository = PresetsRepository(context),
-    private val bmtcRepository: BmtcRepository = BmtcRepository()
+    private val bmtcRepository: BmtcRepository = BmtcRepository(),
+    private val bmtcV2Repository: BmtcV2Repository? = null
 ) {
     private val appContext = context.applicationContext
     private val syncMutexes = ConcurrentHashMap<String, Mutex>()
@@ -232,8 +234,32 @@ class PresetSyncManager(
 
     private suspend fun fetchRouteSnapshot(routeNo: String, knownParentId: Int?): CachedRouteSnapshot? {
         return runCatching {
-            val parentId = knownParentId ?: resolveRouteParentId(routeNo) ?: return@runCatching null
-            val details = bmtcRepository.getRouteDetails(parentId).getOrNull() ?: return@runCatching null
+            val parentId = knownParentId ?: resolveRouteParentId(routeNo)
+            if (bmtcV2Repository != null) {
+                val v2Match = bmtcV2Repository.searchRoutes(routeNo).getOrNull().orEmpty()
+                    .firstOrNull { it.routeNo.equals(routeNo, ignoreCase = true) }
+                val v2Id = v2Match?.v2RouteId
+                if (v2Id != null) {
+                    val bundle = bmtcV2Repository.getRouteDetails(
+                        routeId = v2Id,
+                        reverseRouteId = v2Match.v2ReverseRouteId,
+                        routeNoHint = routeNo
+                    ).getOrNull()
+                    if (bundle != null) {
+                        return@runCatching CachedRouteSnapshot(
+                            routeNo = routeNo,
+                            routeParentId = parentId,
+                            routeDetails = bundle.routeDetails,
+                            waypoints = bundle.upWaypoints.map { CachedLatLng.from(it) },
+                            downWaypoints = bundle.downWaypoints.map { CachedLatLng.from(it) },
+                            v2RouteId = bundle.upRouteId,
+                            v2ReverseRouteId = bundle.downRouteId
+                        )
+                    }
+                }
+            }
+            val v1ParentId = parentId ?: return@runCatching null
+            val details = bmtcRepository.getRouteDetails(v1ParentId).getOrNull() ?: return@runCatching null
             val routeId = details.up?.stops?.firstOrNull()?.routeId
                 ?: details.down?.stops?.firstOrNull()?.routeId
             val waypoints = if (routeId != null) {
@@ -241,7 +267,7 @@ class PresetSyncManager(
             } else emptyList()
             CachedRouteSnapshot(
                 routeNo = routeNo,
-                routeParentId = parentId,
+                routeParentId = v1ParentId,
                 routeDetails = details,
                 waypoints = waypoints.map { CachedLatLng.from(it) }
             )

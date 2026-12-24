@@ -16,8 +16,11 @@ import vasuki.nammabmtc.data.api.apiMessageOr
 import vasuki.nammabmtc.data.model.RouteLegItem
 import vasuki.nammabmtc.data.model.StopSearchItem
 import vasuki.nammabmtc.data.repository.BmtcRepository
+import vasuki.nammabmtc.data.repository.BmtcV2Repository
 import vasuki.nammabmtc.data.repository.RecentSearchesRepository
 import vasuki.nammabmtc.data.repository.PresetsRepository
+import vasuki.nammabmtc.domain.StalkerEvaluator
+import java.io.IOException
 import java.util.Locale
 
 data class JourneyPlannerUiState(
@@ -32,14 +35,24 @@ data class JourneyPlannerUiState(
     val isPlanning: Boolean = false,
     val errorMessage: String? = null,
     val routes: List<List<RouteLegItem>> = emptyList(),
-    val recentSearches: List<Pair<String, String>> = emptyList()
+    val recentSearches: List<Pair<String, String>> = emptyList(),
+    val dataSourceLabel: String? = null
 )
 
 class JourneyPlannerViewModel @JvmOverloads constructor(
     application: Application,
     private val repository: BmtcRepository = vasuki.nammabmtc.AppContainer.get(application).bmtcRepository,
-    private val presetsRepository: PresetsRepository = vasuki.nammabmtc.AppContainer.get(application).presetsRepository
+    private val presetsRepository: PresetsRepository = vasuki.nammabmtc.AppContainer.get(application).presetsRepository,
+    private val v2Repository: BmtcV2Repository? = vasuki.nammabmtc.AppContainer.get(application).bmtcV2Repository
 ) : AndroidViewModel(application) {
+
+    private suspend fun searchStopsWithSource(query: String): Result<List<StopSearchItem>> {
+        if (v2Repository != null) {
+            val v2 = v2Repository.searchStops(query).getOrNull().orEmpty()
+            if (v2.isNotEmpty()) return Result.success(v2)
+        }
+        return repository.searchStops(query)
+    }
 
     private val recentRepo = RecentSearchesRepository(application)
     private val _uiState = MutableStateFlow(JourneyPlannerUiState())
@@ -98,7 +111,7 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
             originSearchJob = viewModelScope.launch {
                 delay(SEARCH_DEBOUNCE_MS)
                 _uiState.update { it.copy(isSearchingOrigin = true) }
-                repository.searchStops(trimmed)
+                searchStopsWithSource(trimmed)
                     .onSuccess { stops ->
                         _uiState.update { it.copy(originSuggestions = stops, isSearchingOrigin = false) }
                     }
@@ -128,7 +141,7 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
             destinationSearchJob = viewModelScope.launch {
                 delay(SEARCH_DEBOUNCE_MS)
                 _uiState.update { it.copy(isSearchingDestination = true) }
-                repository.searchStops(trimmed)
+                searchStopsWithSource(trimmed)
                     .onSuccess { stops ->
                         _uiState.update { it.copy(destinationSuggestions = stops, isSearchingDestination = false) }
                     }
@@ -310,7 +323,30 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
             recentRepo.addRecentJourney(origin.routeName.orEmpty(), destination.routeName.orEmpty())
             loadRecents()
 
-            repository.planTrip(origin, destination)
+            var usedSource: String? = null
+            val tripResult: Result<List<List<RouteLegItem>>> = if (v2Repository != null) {
+                val v2Res = v2Repository.planTrip(origin, destination)
+                val v2Routes = v2Res.getOrNull().orEmpty()
+                val err = v2Res.exceptionOrNull()
+                if (v2Routes.isNotEmpty()) {
+                    Result.success(v2Routes)
+                } else if (err is IOException) {
+                    v2Res
+                } else {
+                    val v1Origin = resolveV1StopForFallback(origin)
+                    val v1Dest = resolveV1StopForFallback(destination)
+                    if (v1Origin != null && v1Dest != null) {
+                        usedSource = "Fallback · v1"
+                        repository.planTrip(v1Origin, v1Dest)
+                    } else {
+                        v2Res
+                    }
+                }
+            } else {
+                repository.planTrip(origin, destination)
+            }
+
+            tripResult
                 .onSuccess { groupedRoutes ->
                     if (generation != planGeneration) return@onSuccess
                     if (groupedRoutes.isEmpty()) {
@@ -318,7 +354,8 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                             it.copy(
                                 isPlanning = false,
                                 errorMessage = "No direct or transfer buses found between these stops right now.",
-                                routes = emptyList()
+                                routes = emptyList(),
+                                dataSourceLabel = usedSource
                             )
                         }
                     } else {
@@ -331,7 +368,8 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                             it.copy(
                                 isPlanning = false,
                                 routes = dedupedRoutes,
-                                errorMessage = null
+                                errorMessage = null,
+                                dataSourceLabel = usedSource
                             )
                         }
                     }
@@ -344,7 +382,8 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
                             errorMessage = error.apiMessageOr(
                                 "Unable to fetch trip options from BMTC servers. Please retry."
                             ),
-                            routes = emptyList()
+                            routes = emptyList(),
+                            dataSourceLabel = usedSource
                         )
                     }
                 }
@@ -362,7 +401,7 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
             return Result.success(selected)
         }
 
-        return repository.searchStops(cleanQuery).map { stops ->
+        return searchStopsWithSource(cleanQuery).map { stops ->
             val validStops = stops.filter {
                 it.routeId != null && it.centerLat != null && it.centerLat != 0.0
             }
@@ -392,6 +431,24 @@ class JourneyPlannerViewModel @JvmOverloads constructor(
 
             validStops.first()
         }
+    }
+
+    private suspend fun resolveV1StopForFallback(stop: StopSearchItem): StopSearchItem? {
+        if (stop.v2StopId == null && stop.routeId != null && stop.centerLat != null && stop.centerLat != 0.0) {
+            return stop
+        }
+        val name = stop.routeName?.trim().orEmpty()
+        if (name.isEmpty()) return null
+        val normTarget = StalkerEvaluator.normalizeStopName(name)
+        val normTargetBase = StalkerEvaluator.normalizeStopName(name.substringBefore("("))
+        val stops = repository.searchStops(name).getOrNull().orEmpty()
+            .filter { it.routeId != null && it.centerLat != null && it.centerLat != 0.0 }
+        stops.firstOrNull { StalkerEvaluator.normalizeStopName(it.routeName) == normTarget }?.let { return it }
+        val baseMatches = stops.filter {
+            normTargetBase.isNotEmpty() &&
+                StalkerEvaluator.normalizeStopName(it.routeName?.substringBefore("(")) == normTargetBase
+        }
+        return baseMatches.singleOrNull()
     }
 
     fun resetResults() {

@@ -28,6 +28,7 @@ import vasuki.nammabmtc.data.model.RouteStopDetail
 import vasuki.nammabmtc.data.model.VehicleTripDetailsResponse
 import vasuki.nammabmtc.domain.StalkerEvaluator
 import vasuki.nammabmtc.domain.StalkerTripEvaluation
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 class BusStalkerService : Service() {
@@ -92,21 +93,33 @@ class BusStalkerService : Service() {
             var gpsArrivalConfirmCount = 0
             var lockedOfflineStreak = 0
             var lastRouteRevalidateAtMillis = 0L
+            var lastMismatchClearedAtMillis = 0L
             var consecutiveErrors = 0
             var cachedRouteStops: List<RouteStopDetail> = emptyList()
             val mismatchedVehicleIds = mutableSetOf<Int>()
+            val activeLockedVehicleId = AtomicInteger(-1)
             val pendingVehicleTrip = Channel<ForegroundVehicleTripUpdate>(Channel.CONFLATED)
             val pendingRouteDetails = Channel<ForegroundRouteDetailsUpdate>(Channel.CONFLATED)
             val wakeupSignal = Channel<Unit>(Channel.CONFLATED)
 
             launch {
                 stalkerManager.foregroundVehicleTrips.collect { update ->
+                    val active = stalkerManager.getCurrentTarget() ?: return@collect
+                    val matches = when (active) {
+                        is StalkerTarget.Vehicle -> active.vehicleId == update.vehicleId
+                        is StalkerTarget.Route -> activeLockedVehicleId.get() == update.vehicleId
+                    }
+                    if (!matches) return@collect
                     pendingVehicleTrip.trySend(update)
                     wakeupSignal.trySend(Unit)
                 }
             }
             launch {
                 stalkerManager.foregroundRouteDetails.collect { update ->
+                    val active = stalkerManager.getCurrentTarget() as? StalkerTarget.Route ?: return@collect
+                    if (active.routeParentId != update.routeParentId || active.direction != update.direction) {
+                        return@collect
+                    }
                     pendingRouteDetails.trySend(update)
                     wakeupSignal.trySend(Unit)
                 }
@@ -130,12 +143,14 @@ class BusStalkerService : Service() {
                     lastNotifiedStopIndex = -1
                     approachingAlertSent = false
                     lockedVehicleId = (target as? StalkerTarget.Vehicle)?.vehicleId
+                    activeLockedVehicleId.set(lockedVehicleId ?: -1)
                     lockedVehicleRegNo = (target as? StalkerTarget.Vehicle)?.vehicleRegNo
                     lockedTripId = null
                     lastConfirmedStopIndex = 0
                     gpsArrivalConfirmCount = 0
                     lockedOfflineStreak = 0
                     lastRouteRevalidateAtMillis = 0L
+                    lastMismatchClearedAtMillis = 0L
                     cachedRouteStops = emptyList()
                     mismatchedVehicleIds.clear()
                     lastOngoingSignature = null
@@ -286,10 +301,12 @@ class BusStalkerService : Service() {
                                     ))
 
                             if (shouldCheckRoute) {
-                                if (now - lastRouteRevalidateAtMillis >= ROUTE_REVALIDATE_MS) {
+                                if (now - lastMismatchClearedAtMillis >= ROUTE_REVALIDATE_MS) {
                                     mismatchedVehicleIds.clear()
+                                    lastMismatchClearedAtMillis = now
                                 }
                                 val details = if (pushedRoute != null) {
+                                    consecutiveErrors = 0
                                     pushedRoute.response
                                 } else {
                                     val routeResult = repository.getRouteDetails(target.routeParentId)
@@ -335,6 +352,7 @@ class BusStalkerService : Service() {
                                     if (candidate == null || candidate.vehicleId == null) {
                                         consecutiveErrors = 0
                                         lockedVehicleId = null
+                                        activeLockedVehicleId.set(-1)
                                         lockedVehicleRegNo = null
                                         lockedTripId = null
                                         lastConfirmedStopIndex = 0
@@ -363,6 +381,7 @@ class BusStalkerService : Service() {
 
                                     if (lockedVehicleId != candidate.vehicleId) {
                                         lockedVehicleId = candidate.vehicleId
+                                        activeLockedVehicleId.set(candidate.vehicleId)
                                         lockedVehicleRegNo = candidate.vehicleNumber
                                         lockedTripId = null
                                         lastConfirmedStopIndex = 0
@@ -412,6 +431,7 @@ class BusStalkerService : Service() {
                                     if (rawEval?.routeMismatch == true) {
                                         mismatchedVehicleIds.add(currentVehicleId)
                                         lockedVehicleId = null
+                                        activeLockedVehicleId.set(-1)
                                         lockedVehicleRegNo = null
                                         lockedTripId = null
                                         lastConfirmedStopIndex = 0
@@ -453,6 +473,7 @@ class BusStalkerService : Service() {
                                         lockedOfflineStreak++
                                         if (lockedOfflineStreak >= MAX_LOCKED_OFFLINE_STREAK) {
                                             lockedVehicleId = null
+                                            activeLockedVehicleId.set(-1)
                                         }
                                         stalkerManager.updateState {
                                             it.copy(

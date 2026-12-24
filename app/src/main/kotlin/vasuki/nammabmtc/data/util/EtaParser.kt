@@ -12,9 +12,6 @@ import kotlin.math.sqrt
 object EtaParser {
 
     private val relativeMinutesRegex = Regex("""(\d+)\s*(?:min|mins|minute|minutes)""", RegexOption.IGNORE_CASE)
-    private val timeFormatFull = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-    private val timeFormatShort = SimpleDateFormat("HH:mm:ss", Locale.US)
-    private val timeFormatHourMin = SimpleDateFormat("HH:mm", Locale.US)
 
     fun parseEtaToArrivalMillis(etaString: String?, baseTimeMillis: Long): Long? {
         if (etaString.isNullOrBlank() || etaString.equals("N/A", ignoreCase = true)) return null
@@ -25,9 +22,12 @@ object EtaParser {
             return baseTimeMillis + (minutes * 60 * 1000L)
         }
 
-        val parsedTime = runCatching { timeFormatFull.parse(etaString)?.time }.getOrNull()
+        val parsedTime = runCatching {
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse(etaString)?.time
+        }.getOrNull()
             ?: runCatching {
-                val parsed = timeFormatShort.parse(etaString) ?: timeFormatHourMin.parse(etaString)
+                val parsed = SimpleDateFormat("HH:mm:ss", Locale.US).parse(etaString)
+                    ?: SimpleDateFormat("HH:mm", Locale.US).parse(etaString)
                 if (parsed != null) {
                     val cal = Calendar.getInstance().apply { timeInMillis = baseTimeMillis }
                     val timeCal = Calendar.getInstance().apply { time = parsed }

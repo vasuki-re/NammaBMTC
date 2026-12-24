@@ -10,7 +10,13 @@ object RouteGeometrySanitizer {
     private const val MAX_LAT = 15.5
     private const val MIN_LON = 75.0
     private const val MAX_LON = 80.0
-    private const val SEGMENT_GAP_THRESHOLD_METERS = 750.0
+    private const val SEGMENT_GAP_THRESHOLD_METERS = 1500.0
+    private const val ANOMALY_GAP_THRESHOLD_METERS = 750.0
+    private const val ANOMALY_LENGTH_RATIO = 1.20
+    private const val ANOMALY_OFF_CORRIDOR_METERS = 1000.0
+    private const val STOP_COVERAGE_TOLERANCE_METERS = 350.0
+    private const val MIN_STOP_COVERAGE_RATIO = 0.85
+    private const val MIN_CLEANER_LENGTH_IMPROVEMENT = 0.90
     private const val MIN_CONSECUTIVE_DISTANCE_METERS = 2.0
     private const val OVERLAP_TOLERANCE_METERS = 180.0
     private const val OVERLAP_RATIO_THRESHOLD = 0.75
@@ -100,6 +106,64 @@ object RouteGeometrySanitizer {
         return false
     }
 
+    fun hasGeometryAnomaly(points: List<LatLng>, stops: List<LatLng>): Boolean {
+        if (points.size < 2) return true
+        if (hasDiscontinuity(points, ANOMALY_GAP_THRESHOLD_METERS)) return true
+        if (stops.size < 2) return false
+        val stopChainLength = pathLengthMeters(stops)
+        if (stopChainLength < 500.0) return false
+        val polyLength = pathLengthMeters(points)
+        if (polyLength > stopChainLength * ANOMALY_LENGTH_RATIO) return true
+        val sampleStep = maxOf(1, points.size / MAX_SAMPLE_POINTS)
+        var i = 0
+        while (i < points.size) {
+            val pt = points[i]
+            val minStopDist = stops.minOfOrNull { EtaParser.distanceMeters(pt, it) } ?: Double.MAX_VALUE
+            if (minStopDist > ANOMALY_OFF_CORRIDOR_METERS) return true
+            i += sampleStep
+        }
+        return false
+    }
+
+    fun isCleanerGeometry(
+        candidate: List<LatLng>,
+        current: List<LatLng>,
+        stops: List<LatLng>
+    ): Boolean {
+        val validCandidate = candidate.filter { isValidPoint(it) }
+        if (validCandidate.size < 2) return false
+        val validCurrent = current.filter { isValidPoint(it) }
+        if (validCurrent.size < 2) return true
+
+        val candidateGaps = countLargeGaps(validCandidate, ANOMALY_GAP_THRESHOLD_METERS)
+        val currentGaps = countLargeGaps(validCurrent, ANOMALY_GAP_THRESHOLD_METERS)
+        val candidateLength = pathLengthMeters(validCandidate)
+        val currentLength = pathLengthMeters(validCurrent)
+
+        if (stops.size >= 2) {
+            val stopChainLength = pathLengthMeters(stops)
+            if (candidateLength < stopChainLength * MIN_CLEANER_LENGTH_IMPROVEMENT) return false
+            val coveredStops = stops.count { stop ->
+                isPointNearPath(stop, validCandidate, STOP_COVERAGE_TOLERANCE_METERS)
+            }
+            if (coveredStops.toDouble() / stops.size.toDouble() < MIN_STOP_COVERAGE_RATIO) return false
+        }
+
+        if (candidateGaps < currentGaps && candidateLength <= currentLength * 1.05) return true
+        if (candidateGaps <= currentGaps && candidateLength < currentLength * MIN_CLEANER_LENGTH_IMPROVEMENT) return true
+        return false
+    }
+
+    private fun countLargeGaps(points: List<LatLng>, thresholdMeters: Double): Int {
+        var count = 0
+        for (i in 0 until points.size - 1) {
+            if (EtaParser.distanceMeters(points[i], points[i + 1]) > thresholdMeters) {
+                count++
+            }
+        }
+        return count
+    }
+
     private fun pathLengthMeters(points: List<LatLng>): Double {
         var total = 0.0
         for (i in 0 until points.size - 1) {
@@ -139,9 +203,10 @@ object RouteGeometrySanitizer {
         path: List<LatLng>,
         toleranceMeters: Double
     ): Boolean {
+        val prefilterDeg = maxOf(LAT_LON_PREFILTER_DEG, toleranceMeters / 100_000.0)
         for (pt in path) {
-            if (abs(pt.latitude - target.latitude) > LAT_LON_PREFILTER_DEG ||
-                abs(pt.longitude - target.longitude) > LAT_LON_PREFILTER_DEG
+            if (abs(pt.latitude - target.latitude) > prefilterDeg ||
+                abs(pt.longitude - target.longitude) > prefilterDeg
             ) {
                 continue
             }

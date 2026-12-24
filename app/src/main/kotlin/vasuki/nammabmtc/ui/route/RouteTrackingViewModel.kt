@@ -16,9 +16,12 @@ import kotlinx.coroutines.launch
 import vasuki.nammabmtc.data.api.apiMessageOr
 import vasuki.nammabmtc.data.model.ActiveBusItem
 import vasuki.nammabmtc.data.model.RouteDetailsResponse
+import vasuki.nammabmtc.data.model.RouteDirectionData
 import vasuki.nammabmtc.data.model.RouteSearchItem
+import vasuki.nammabmtc.data.api.v2.V2RouteDetailsBundle
 import vasuki.nammabmtc.data.model.RouteStopDetail
 import vasuki.nammabmtc.data.repository.BmtcRepository
+import vasuki.nammabmtc.data.repository.BmtcV2Repository
 import vasuki.nammabmtc.data.repository.RecentSearchesRepository
 import vasuki.nammabmtc.data.repository.RecentRouteItem
 import vasuki.nammabmtc.data.repository.PresetsRepository
@@ -26,6 +29,8 @@ import vasuki.nammabmtc.data.cache.PresetSnapshotStore
 import vasuki.nammabmtc.data.model.CachedRouteSnapshot
 import vasuki.nammabmtc.data.model.PresetSnapshot
 import vasuki.nammabmtc.data.stalker.StalkerManager
+import vasuki.nammabmtc.data.stalker.StalkerTarget
+import vasuki.nammabmtc.data.util.EtaParser
 import vasuki.nammabmtc.domain.RouteGeometrySanitizer
 
 data class RouteTrackingUiState(
@@ -47,14 +52,16 @@ data class RouteTrackingUiState(
     val recentSearches: List<RecentRouteItem> = emptyList(),
     val isOfflineSnapshot: Boolean = false,
     val snapshotCapturedAtMillis: Long? = null,
-    val viewMode: Int = 1
+    val viewMode: Int = 1,
+    val dataSourceLabel: String? = null
 )
 class RouteTrackingViewModel @JvmOverloads constructor(
     application: Application,
     private val repository: BmtcRepository = vasuki.nammabmtc.AppContainer.get(application).bmtcRepository,
     private val snapshotStore: PresetSnapshotStore = vasuki.nammabmtc.AppContainer.get(application).snapshotStore,
     private val presetsRepository: PresetsRepository = vasuki.nammabmtc.AppContainer.get(application).presetsRepository,
-    private val stalkerManager: StalkerManager? = vasuki.nammabmtc.AppContainer.get(application).stalkerManager
+    private val stalkerManager: StalkerManager? = vasuki.nammabmtc.AppContainer.get(application).stalkerManager,
+    private val v2Repository: BmtcV2Repository? = vasuki.nammabmtc.AppContainer.get(application).bmtcV2Repository
 ) : AndroidViewModel(application) {
 
     private val recentRepo = RecentSearchesRepository(application)
@@ -62,6 +69,22 @@ class RouteTrackingViewModel @JvmOverloads constructor(
     val uiState: StateFlow<RouteTrackingUiState> = _uiState.asStateFlow()
     private var routeLoadJob: Job? = null
     private var waypointJob: Job? = null
+    private var liveSocketJob: Job? = null
+    private var v1StalkerResolveJob: Job? = null
+    private var activeV2Bundle: V2RouteDetailsBundle? = null
+    private var cachedUpWaypoints: List<LatLng> = emptyList()
+    private var cachedDownWaypoints: List<LatLng> = emptyList()
+    private var isScreenActive: Boolean = false
+
+    fun setScreenActive(active: Boolean) {
+        isScreenActive = active
+        if (active) {
+            startV2LiveStreamIfNeeded()
+        } else {
+            liveSocketJob?.cancel()
+            liveSocketJob = null
+        }
+    }
     init {
         loadRecents()
         viewModelScope.launch {
@@ -73,6 +96,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
             stalkerManager?.serviceRouteDetails?.collect { update ->
                 val current = _uiState.value
                 if (!current.isOfflineSnapshot &&
+                    activeV2Bundle == null &&
                     current.selectedRoute?.routeParentId == update.routeParentId &&
                     current.selectedDirection == update.direction
                 ) {
@@ -147,6 +171,13 @@ class RouteTrackingViewModel @JvmOverloads constructor(
 
         routeLoadJob?.cancel()
         waypointJob?.cancel()
+        liveSocketJob?.cancel()
+        liveSocketJob = null
+        v1StalkerResolveJob?.cancel()
+        v1StalkerResolveJob = null
+        activeV2Bundle = null
+        cachedUpWaypoints = emptyList()
+        cachedDownWaypoints = emptyList()
         _uiState.update {
             it.copy(
                 searchQuery = query,
@@ -156,7 +187,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 refreshError = null,
                 lastCheckedAtMillis = null,
                 selectedRoute = null,
-                routeDetails = null
+                routeDetails = null,
+                dataSourceLabel = null
             )
         }
 
@@ -175,6 +207,24 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                     }
                 }
                 return@launch
+            }
+
+            if (v2Repository != null) {
+                val v2Matches = v2Repository.searchRoutes(query).getOrNull().orEmpty()
+                if (v2Matches.size == 1) {
+                    _uiState.update { it.copy(matchedRoutes = v2Matches) }
+                    selectRoute(v2Matches.first())
+                    return@launch
+                } else if (v2Matches.size > 1) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            matchedRoutes = v2Matches,
+                            selectedRoute = null
+                        )
+                    }
+                    return@launch
+                }
             }
 
             repository.searchRoute(query)
@@ -250,6 +300,13 @@ class RouteTrackingViewModel @JvmOverloads constructor(
 
         routeLoadJob?.cancel()
         waypointJob?.cancel()
+        liveSocketJob?.cancel()
+        liveSocketJob = null
+        v1StalkerResolveJob?.cancel()
+        v1StalkerResolveJob = null
+        activeV2Bundle = null
+        cachedUpWaypoints = emptyList()
+        cachedDownWaypoints = emptyList()
         _uiState.update {
             it.copy(
                 selectedRoute = route,
@@ -258,7 +315,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 errorMessage = null,
                 refreshError = null,
                 lastCheckedAtMillis = null,
-                routeWaypoints = emptyList()
+                routeWaypoints = emptyList(),
+                dataSourceLabel = null
             )
         }
 
@@ -278,6 +336,68 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                     }
                 }
                 return@launch
+            }
+
+            val resolvedV2Route = if (route.v2RouteId != null) {
+                route
+            } else if (v2Repository != null && routeNo.isNotBlank()) {
+                val v2Match = v2Repository.searchRoutes(routeNo).getOrNull().orEmpty()
+                    .firstOrNull { it.routeNo.equals(routeNo, ignoreCase = true) }
+                v2Match?.copy(routeParentId = route.routeParentId) ?: route
+            } else {
+                route
+            }
+
+            val v2Repo = v2Repository
+            val v2Id = resolvedV2Route.v2RouteId
+            val fellBackFromV2 = v2Id != null && v2Repo != null
+            if (v2Id != null && v2Repo != null) {
+                val v2Result = v2Repo.getRouteDetails(
+                    routeId = v2Id,
+                    reverseRouteId = resolvedV2Route.v2ReverseRouteId,
+                    routeNoHint = routeNo
+                )
+                if (v2Result.isSuccess) {
+                    applyV2Bundle(resolvedV2Route, v2Result.getOrThrow(), isInitialLoad = true)
+                    return@launch
+                }
+                if (parentId == null && routeNo.isNotBlank()) {
+                    val v1Matches = repository.searchRoute(routeNo).getOrNull().orEmpty()
+                    val v1Route = v1Matches.firstOrNull { it.routeNo.equals(routeNo, ignoreCase = true) }
+                        ?: v1Matches.firstOrNull()
+                    if (v1Route?.routeParentId != null) {
+                        val v1Resp = repository.getRouteDetails(v1Route.routeParentId)
+                        if (v1Resp.isSuccess) {
+                            val response = v1Resp.getOrThrow()
+                            val upBuses = response.up?.activeBuses.orEmpty().distinctBy { it.vehicleId ?: it.vehicleNumber }
+                            val upStops = response.up?.stops.orEmpty()
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    isRefreshing = false,
+                                    selectedRoute = v1Route,
+                                    routeDetails = response,
+                                    selectedDirection = 0,
+                                    activeBuses = upBuses,
+                                    stops = upStops,
+                                    focusPosition = null,
+                                    selectedBus = null,
+                                    isOfflineSnapshot = false,
+                                    snapshotCapturedAtMillis = null,
+                                    lastCheckedAtMillis = System.currentTimeMillis(),
+                                    refreshError = null,
+                                    dataSourceLabel = "Fallback · v1",
+                                    errorMessage = if (upBuses.isEmpty() && response.down?.activeBuses.isNullOrEmpty()) {
+                                        "No active buses are currently reporting live on route ${v1Route.routeNo.orEmpty()}."
+                                    } else null
+                                )
+                            }
+                            stalkerManager?.publishForegroundRouteDetails(v1Route.routeParentId, 0, response)
+                            upStops.firstOrNull()?.routeId?.let { loadWaypoints(it) }
+                            return@launch
+                        }
+                    }
+                }
             }
 
             if (parentId == null) {
@@ -302,10 +422,16 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                     val upBuses = response.up?.activeBuses.orEmpty().distinctBy { it.vehicleId ?: it.vehicleNumber }
                     val upStops = response.up?.stops.orEmpty()
                     val now = System.currentTimeMillis()
+                    val v1Selected = if (fellBackFromV2) {
+                        route.copy(v2RouteId = null, v2ReverseRouteId = null)
+                    } else {
+                        route
+                    }
                     _uiState.update {
                         it.copy(
                             isLoading = false,
                             isRefreshing = false,
+                            selectedRoute = v1Selected,
                             routeDetails = response,
                             selectedDirection = 0,
                             activeBuses = upBuses,
@@ -316,6 +442,7 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                             snapshotCapturedAtMillis = null,
                             lastCheckedAtMillis = now,
                             refreshError = null,
+                            dataSourceLabel = if (fellBackFromV2) "Fallback · v1" else null,
                             errorMessage = if (upBuses.isEmpty() && response.down?.activeBuses.isNullOrEmpty()) {
                                 "No active buses are currently reporting live on route ${route.routeNo.orEmpty()}."
                             } else null
@@ -374,6 +501,44 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                             "You are offline · tap to retry"
                         }
                     )
+                }
+                return@launch
+            }
+
+            val v2Bundle = activeV2Bundle
+            if (v2Bundle != null && v2Repository != null) {
+                val direction = _uiState.value.selectedDirection
+                val targetRouteId = if (direction == 0) v2Bundle.upRouteId else v2Bundle.downRouteId
+                val serviceType = if (direction == 0) v2Bundle.upServiceType else v2Bundle.downServiceType
+                val alternateIds = if (direction == 0) v2Bundle.upAlternateIds else v2Bundle.downAlternateIds
+                if (targetRouteId != null) {
+                    val activeTarget = stalkerManager?.getCurrentTarget() as? StalkerTarget.Route
+                    val stalkerParentId = _uiState.value.selectedRoute?.routeParentId
+                    if (activeTarget != null &&
+                        stalkerParentId != null &&
+                        activeTarget.routeParentId == stalkerParentId &&
+                        activeTarget.direction == direction
+                    ) {
+                        launch {
+                            repository.getRouteDetails(stalkerParentId).onSuccess { v1Resp ->
+                                stalkerManager.publishForegroundRouteDetails(stalkerParentId, direction, v1Resp)
+                            }
+                        }
+                    }
+                    v2Repository.refreshLiveBuses(targetRouteId, serviceType, alternateIds)
+                        .onSuccess { buses ->
+                            applyLiveBusesUpdate(buses, System.currentTimeMillis(), null)
+                        }
+                        .onFailure { error ->
+                            _uiState.update {
+                                it.copy(
+                                    isRefreshing = false,
+                                    refreshError = error.apiMessageOr("Couldn't refresh · tap to retry")
+                                )
+                            }
+                        }
+                } else {
+                    _uiState.update { it.copy(isRefreshing = false) }
                 }
                 return@launch
             }
@@ -476,15 +641,29 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         val dirData = if (direction == 0) details.up else details.down
         val buses = dirData?.activeBuses.orEmpty().distinctBy { it.vehicleId ?: it.vehicleNumber }
         val stops = dirData?.stops.orEmpty()
+        val v2Bundle = activeV2Bundle
+        val isOffline = _uiState.value.isOfflineSnapshot
+        val v2Waypoints = if (v2Bundle != null) {
+            if (direction == 0) v2Bundle.upWaypoints else v2Bundle.downWaypoints
+        } else if (isOffline) {
+            if (direction == 0) cachedUpWaypoints else cachedDownWaypoints
+        } else emptyList()
         _uiState.update {
             it.copy(
                 selectedDirection = direction,
                 activeBuses = buses,
                 stops = stops,
-                routeWaypoints = emptyList(),
+                routeWaypoints = if (v2Bundle != null || isOffline) v2Waypoints else emptyList(),
                 focusPosition = null,
                 selectedBus = null
             )
+        }
+        if (v2Bundle != null) {
+            startV2LiveStreamIfNeeded()
+            return
+        }
+        if (isOffline) {
+            return
         }
         val parentId = _uiState.value.selectedRoute?.routeParentId
         if (parentId != null && !_uiState.value.isOfflineSnapshot) {
@@ -493,6 +672,197 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         val rId = stops.firstOrNull()?.routeId
         if (rId != null) {
             loadWaypoints(rId)
+        }
+    }
+
+    private fun applyV2Bundle(route: RouteSearchItem, bundle: V2RouteDetailsBundle, isInitialLoad: Boolean) {
+        activeV2Bundle = bundle
+        val direction = if (isInitialLoad) 0 else _uiState.value.selectedDirection
+        val dirData = if (direction == 0) bundle.routeDetails.up else bundle.routeDetails.down
+        val buses = dirData?.activeBuses.orEmpty().distinctBy { it.vehicleNumber ?: it.vehicleId }
+        val stops = dirData?.stops.orEmpty()
+        val waypoints = if (direction == 0) bundle.upWaypoints else bundle.downWaypoints
+        val routeNo = route.routeNo.orEmpty()
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = false,
+                selectedRoute = route,
+                routeDetails = bundle.routeDetails,
+                selectedDirection = direction,
+                activeBuses = buses,
+                stops = stops,
+                routeWaypoints = waypoints,
+                focusPosition = null,
+                selectedBus = null,
+                isOfflineSnapshot = false,
+                snapshotCapturedAtMillis = null,
+                lastCheckedAtMillis = System.currentTimeMillis(),
+                refreshError = null,
+                dataSourceLabel = null,
+                errorMessage = if (buses.isEmpty() && bundle.routeDetails.down?.activeBuses.isNullOrEmpty()) {
+                    "No active buses are currently reporting live on route $routeNo."
+                } else null
+            )
+        }
+        if (routeNo.isNotBlank()) {
+            resolveV1ParentIdAndGeometry(route, bundle)
+        }
+        startV2LiveStreamIfNeeded()
+    }
+
+    private fun resolveV1ParentIdAndGeometry(route: RouteSearchItem, bundle: V2RouteDetailsBundle) {
+        val routeNo = route.routeNo.orEmpty()
+        val v2Id = route.v2RouteId ?: return
+        v1StalkerResolveJob?.cancel()
+        v1StalkerResolveJob = viewModelScope.launch {
+            val parentId = route.routeParentId ?: repository.searchRoute(routeNo).getOrNull().orEmpty()
+                .firstOrNull { it.routeNo.equals(routeNo, ignoreCase = true) }
+                ?.routeParentId
+                ?: return@launch
+
+            _uiState.update { state ->
+                if (state.selectedRoute?.v2RouteId == v2Id && state.selectedRoute.routeParentId == null) {
+                    state.copy(selectedRoute = state.selectedRoute.copy(routeParentId = parentId))
+                } else {
+                    state
+                }
+            }
+
+            val upStops = toLatLngList(bundle.routeDetails.up?.stops.orEmpty())
+            val downStops = toLatLngList(bundle.routeDetails.down?.stops.orEmpty())
+            val upNeedsUpgrade = RouteGeometrySanitizer.hasGeometryAnomaly(bundle.upWaypoints, upStops)
+            val downNeedsUpgrade = bundle.downRouteId != null &&
+                RouteGeometrySanitizer.hasGeometryAnomaly(bundle.downWaypoints, downStops)
+            if (!upNeedsUpgrade && !downNeedsUpgrade) return@launch
+
+            val v1Details = repository.getRouteDetails(parentId).getOrNull() ?: return@launch
+            val candidates = listOfNotNull(v1Details.up, v1Details.down)
+
+            if (upNeedsUpgrade) {
+                tryUpgradeDirectionGeometry(
+                    bundle = bundle,
+                    direction = 0,
+                    currentPoints = bundle.upWaypoints,
+                    targetStops = upStops,
+                    v1Directions = candidates
+                )
+            }
+            if (downNeedsUpgrade) {
+                tryUpgradeDirectionGeometry(
+                    bundle = bundle,
+                    direction = 1,
+                    currentPoints = bundle.downWaypoints,
+                    targetStops = downStops,
+                    v1Directions = candidates
+                )
+            }
+        }
+    }
+
+    private suspend fun tryUpgradeDirectionGeometry(
+        bundle: V2RouteDetailsBundle,
+        direction: Int,
+        currentPoints: List<LatLng>,
+        targetStops: List<LatLng>,
+        v1Directions: List<RouteDirectionData>
+    ) {
+        if (targetStops.size < 2) return
+        val matchedDir = v1Directions.filter { v1Dir ->
+            val v1Stops = toLatLngList(v1Dir.stops.orEmpty())
+            v1Stops.size >= 2 &&
+                EtaParser.distanceMeters(v1Stops.first(), targetStops.first()) <= DIRECTION_MATCH_TOLERANCE_METERS &&
+                EtaParser.distanceMeters(v1Stops.last(), targetStops.last()) <= DIRECTION_MATCH_TOLERANCE_METERS
+        }.minByOrNull { kotlin.math.abs(it.stops.orEmpty().size - targetStops.size) } ?: return
+        val v1RouteId = matchedDir.stops?.firstOrNull()?.routeId ?: return
+        val v1Waypoints = repository.getRouteWaypoints(v1RouteId).getOrNull() ?: return
+        if (!RouteGeometrySanitizer.isCleanerGeometry(v1Waypoints, currentPoints, targetStops)) return
+        val currentBundle = activeV2Bundle ?: return
+        if (currentBundle.upRouteId != bundle.upRouteId || currentBundle.downRouteId != bundle.downRouteId) return
+        activeV2Bundle = if (direction == 0) {
+            currentBundle.copy(upWaypoints = v1Waypoints)
+        } else {
+            currentBundle.copy(downWaypoints = v1Waypoints)
+        }
+        if (_uiState.value.selectedDirection == direction && !_uiState.value.isOfflineSnapshot) {
+            _uiState.update { it.copy(routeWaypoints = v1Waypoints) }
+        }
+    }
+
+    private fun toLatLngList(stops: List<RouteStopDetail>): List<LatLng> =
+        stops.mapNotNull { stop ->
+            val lat = stop.centerLat
+            val lon = stop.centerLong
+            if (lat != null && lon != null && lat in 11.0..15.5 && lon in 75.0..80.0) {
+                LatLng(lat, lon)
+            } else null
+        }
+
+    private fun applyLiveBusesUpdate(
+        buses: List<ActiveBusItem>,
+        now: Long,
+        sourceLabel: String?
+    ) {
+        val deduped = buses.distinctBy { it.vehicleId ?: it.vehicleNumber }
+        val currentDirection = _uiState.value.selectedDirection
+        val existingBundle = activeV2Bundle
+        val updatedDetails = if (existingBundle != null) {
+            val prevDetails = existingBundle.routeDetails
+            val nextDetails = if (currentDirection == 0) {
+                prevDetails.copy(up = prevDetails.up?.copy(activeBuses = deduped))
+            } else {
+                prevDetails.copy(down = prevDetails.down?.copy(activeBuses = deduped))
+            }
+            activeV2Bundle = existingBundle.copy(routeDetails = nextDetails)
+            nextDetails
+        } else {
+            null
+        }
+        val previousSelectedBus = _uiState.value.selectedBus
+        val updatedSelectedBus = previousSelectedBus?.let { prev ->
+            deduped.firstOrNull { bus ->
+                (prev.vehicleId != null && bus.vehicleId == prev.vehicleId) ||
+                    (!prev.vehicleNumber.isNullOrBlank() && bus.vehicleNumber == prev.vehicleNumber)
+            }
+        }
+        val updatedFocus = updatedSelectedBus?.let { bus ->
+            if (bus.centerLat != null && bus.centerLong != null) {
+                LatLng(bus.centerLat, bus.centerLong)
+            } else null
+        }
+        _uiState.update {
+            it.copy(
+                isRefreshing = false,
+                routeDetails = updatedDetails ?: it.routeDetails,
+                activeBuses = deduped,
+                selectedBus = updatedSelectedBus,
+                focusPosition = if (updatedSelectedBus != null) updatedFocus else it.focusPosition,
+                lastCheckedAtMillis = now,
+                refreshError = null,
+                errorMessage = null,
+                dataSourceLabel = sourceLabel
+            )
+        }
+    }
+
+    private fun startV2LiveStreamIfNeeded() {
+        liveSocketJob?.cancel()
+        liveSocketJob = null
+        val bundle = activeV2Bundle ?: return
+        val repo = v2Repository ?: return
+        if (!isScreenActive || _uiState.value.isOfflineSnapshot) return
+        val direction = _uiState.value.selectedDirection
+        val targetRouteId = (if (direction == 0) bundle.upRouteId else bundle.downRouteId) ?: return
+        val serviceType = if (direction == 0) bundle.upServiceType else bundle.downServiceType
+        liveSocketJob = viewModelScope.launch {
+            repo.observeLiveBuses(targetRouteId, serviceType).collect { buses ->
+                if (activeV2Bundle?.upRouteId == bundle.upRouteId &&
+                    activeV2Bundle?.downRouteId == bundle.downRouteId &&
+                    _uiState.value.selectedDirection == direction
+                ) {
+                    applyLiveBusesUpdate(buses, System.currentTimeMillis(), null)
+                }
+            }
         }
     }
 
@@ -563,18 +933,34 @@ class RouteTrackingViewModel @JvmOverloads constructor(
     fun loadCachedRoute(presetSnapshot: PresetSnapshot, cachedRoute: CachedRouteSnapshot) {
         val upBuses = cachedRoute.routeDetails.up?.activeBuses.orEmpty().distinctBy { it.vehicleId ?: it.vehicleNumber }
         val upStops = cachedRoute.routeDetails.up?.stops.orEmpty()
+        val upWps = RouteGeometrySanitizer.sanitizeWaypoints(
+            cachedRoute.waypoints.map { wp -> wp.toLatLng() }
+        )
+        val downWps = RouteGeometrySanitizer.sanitizeWaypoints(
+            cachedRoute.downWaypoints.map { wp -> wp.toLatLng() }
+        )
+        cachedUpWaypoints = upWps
+        cachedDownWaypoints = downWps
         _uiState.update {
+            val resolvedSelected = it.selectedRoute?.copy(
+                routeParentId = it.selectedRoute.routeParentId ?: cachedRoute.routeParentId,
+                v2RouteId = it.selectedRoute.v2RouteId ?: cachedRoute.v2RouteId,
+                v2ReverseRouteId = it.selectedRoute.v2ReverseRouteId ?: cachedRoute.v2ReverseRouteId
+            ) ?: RouteSearchItem(
+                routeNo = cachedRoute.routeNo,
+                routeParentId = cachedRoute.routeParentId,
+                v2RouteId = cachedRoute.v2RouteId,
+                v2ReverseRouteId = cachedRoute.v2ReverseRouteId
+            )
             it.copy(
                 isLoading = false,
                 isRefreshing = false,
-                selectedRoute = it.selectedRoute ?: RouteSearchItem(cachedRoute.routeNo, cachedRoute.routeParentId),
+                selectedRoute = resolvedSelected,
                 routeDetails = cachedRoute.routeDetails,
                 selectedDirection = 0,
                 activeBuses = upBuses,
                 stops = upStops,
-                routeWaypoints = RouteGeometrySanitizer.sanitizeWaypoints(
-                    cachedRoute.waypoints.map { wp -> wp.toLatLng() }
-                ),
+                routeWaypoints = upWps,
                 isOfflineSnapshot = true,
                 snapshotCapturedAtMillis = presetSnapshot.capturedAtMillis,
                 lastCheckedAtMillis = null,
@@ -593,6 +979,13 @@ class RouteTrackingViewModel @JvmOverloads constructor(
     fun resetSearch() {
         routeLoadJob?.cancel()
         waypointJob?.cancel()
+        liveSocketJob?.cancel()
+        liveSocketJob = null
+        v1StalkerResolveJob?.cancel()
+        v1StalkerResolveJob = null
+        activeV2Bundle = null
+        cachedUpWaypoints = emptyList()
+        cachedDownWaypoints = emptyList()
         _uiState.update {
             it.copy(
                 selectedRoute = null,
@@ -609,7 +1002,8 @@ class RouteTrackingViewModel @JvmOverloads constructor(
                 isRefreshing = false,
                 isOfflineSnapshot = false,
                 snapshotCapturedAtMillis = null,
-                viewMode = 1
+                viewMode = 1,
+                dataSourceLabel = null
             )
         }
     }
@@ -618,5 +1012,9 @@ class RouteTrackingViewModel @JvmOverloads constructor(
         val net = cm.activeNetwork ?: return false
         val act = cm.getNetworkCapabilities(net) ?: return false
         return act.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    companion object {
+        private const val DIRECTION_MATCH_TOLERANCE_METERS = 800.0
     }
 }

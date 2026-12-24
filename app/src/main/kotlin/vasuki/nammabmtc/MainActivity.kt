@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private val snapshotStore by lazy { container.snapshotStore }
     private val syncManager by lazy { container.syncManager }
     private val bmtcRepository by lazy { container.bmtcRepository }
+    private val bmtcV2Repository by lazy { container.bmtcV2Repository }
     private val stalkerManager by lazy { container.stalkerManager }
     private val appUpdateRepository by lazy { AppUpdateRepository(applicationContext) }
     private var pendingStalkerIntent by mutableStateOf<Intent?>(null)
@@ -94,7 +95,8 @@ class MainActivity : ComponentActivity() {
                     repository = bmtcRepository,
                     snapshotStore = snapshotStore,
                     presetsRepository = presetsRepository,
-                    stalkerManager = stalkerManager
+                    stalkerManager = stalkerManager,
+                    v2Repository = bmtcV2Repository
                 ) as T
             }
         }
@@ -108,7 +110,8 @@ class MainActivity : ComponentActivity() {
                     repository = bmtcRepository,
                     snapshotStore = snapshotStore,
                     presetsRepository = presetsRepository,
-                    stalkerManager = stalkerManager
+                    stalkerManager = stalkerManager,
+                    v2Repository = bmtcV2Repository
                 ) as T
             }
         }
@@ -120,7 +123,8 @@ class MainActivity : ComponentActivity() {
                 return JourneyPlannerViewModel(
                     application = application,
                     repository = bmtcRepository,
-                    presetsRepository = presetsRepository
+                    presetsRepository = presetsRepository,
+                    v2Repository = bmtcV2Repository
                 ) as T
             }
         }
@@ -369,6 +373,18 @@ private fun BmtcAppContent(
                     viewModel = plannerViewModel,
                     onTrackBus = { busNo ->
                         openVehicle(busNo, 2)
+                    },
+                    onOpenRoute = { routeNo, v2RouteId ->
+                        vehicleReturnTab = null
+                        selectedTab = 1
+                        routeViewModel.updateSearchQuery(routeNo)
+                        routeViewModel.selectRoute(
+                            RouteSearchItem(
+                                routeNo = routeNo,
+                                routeParentId = null,
+                                v2RouteId = v2RouteId
+                            )
+                        )
                     }
                 )
                 3 -> PresetsScreen(
